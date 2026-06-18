@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import type { ImageItem, SortField, SortDirection } from '../types'
 
 interface UseImageLibraryOptions {
@@ -14,7 +14,7 @@ export function useImageLibrary({ api }: UseImageLibraryOptions) {
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
-  const loadDirectory = async (path: string, preferredFilePath?: string) => {
+  const loadDirectory = useCallback(async (path: string, preferredFilePath?: string) => {
     if (!path) {
       return
     }
@@ -46,7 +46,14 @@ export function useImageLibrary({ api }: UseImageLibraryOptions) {
     } finally {
       setIsLoading(false)
     }
-  }
+  }, [api, sortField, sortDirection])
+
+  // Reload directory when sort field or direction changes
+  useEffect(() => {
+    if (directoryPath) {
+      loadDirectory(directoryPath, images[selectedIndex]?.path)
+    }
+  }, [sortField, sortDirection, loadDirectory])
 
   const getSelectedImageIndex = (items: ImageItem[], filePath: string) => {
     const index = items.findIndex((item) => item.path === filePath)

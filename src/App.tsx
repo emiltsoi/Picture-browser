@@ -482,6 +482,13 @@ export default function App() {
     }
   }, [isPictureMode, fitMode, customZoomPercent, naturalImageSize])
 
+  // Reload directory when sort field or direction changes
+  useEffect(() => {
+    if (directoryPath) {
+      loadDirectory(directoryPath, images[selectedIndex]?.path)
+    }
+  }, [sortField, sortDirection])
+
   async function loadDirectory(nextPath?: string, preferredFilePath?: string) {
     if (!api) {
       setError('Desktop bridge is unavailable.')
