@@ -13,3 +13,31 @@ export type ImageItem = {
   mimeType: string
   isAnimated: boolean
 }
+
+export type SlideshowOrder = 'forward' | 'reverse' | 'shuffle'
+export type SlideshowTransition = 'none' | 'crossfade' | 'slide'
+
+export type SlideshowConfig = {
+  intervalMs: number
+  order: SlideshowOrder
+  loop: boolean
+  stopAtEnd: boolean
+  transition: SlideshowTransition
+  transitionMs: number
+}
+
+export type TagIndex = {
+  version: number
+  query?: string
+  lastScraped?: string
+  lastPostId?: number
+  totalImages: number
+  curatedTags: string[]
+  images: Record<string, TagImageEntry>
+}
+
+export type TagImageEntry = {
+  tags: string[]
+  ext: string
+  sizeKb: number
+}

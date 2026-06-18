@@ -1,10 +1,59 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent } from 'react'
-import type { FitMode, ImageItem, SortDirection, SortField } from './types'
+import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { FitMode, ImageItem, SortDirection, SortField, SlideshowConfig, TagIndex } from './types'
+import Toolbar from './components/Toolbar'
+import Sidebar from './components/Sidebar'
+import Viewer from './components/Viewer'
+import HelpDialog from './components/HelpDialog'
+import SlideshowConfigDialog from './components/SlideshowConfig'
+import { TagFilter, type TagFilterMode } from './components/TagFilter'
+import { useSlideshow } from './hooks/useSlideshow'
 
 const MIN_CUSTOM_ZOOM = 10
 const MAX_CUSTOM_ZOOM = 800
 const ZOOM_STEP = 10
+const THUMBNAIL_CONCURRENCY = 6
+const IMAGE_CACHE_MAX_SIZE = 20
+
+class LRUCache<K, V> {
+  private cache: Map<K, V>
+  private maxSize: number
+
+  constructor(maxSize: number) {
+    this.cache = new Map()
+    this.maxSize = maxSize
+  }
+
+  get(key: K): V | undefined {
+    if (this.cache.has(key)) {
+      const value = this.cache.get(key)
+      this.cache.delete(key)
+      this.cache.set(key, value!)
+      return value
+    }
+    return undefined
+  }
+
+  set(key: K, value: V): void {
+    if (this.cache.has(key)) {
+      this.cache.delete(key)
+    } else if (this.cache.size >= this.maxSize) {
+      const firstKey = this.cache.keys().next().value
+      if (firstKey !== undefined) {
+        this.cache.delete(firstKey)
+      }
+    }
+    this.cache.set(key, value)
+  }
+
+  has(key: K): boolean {
+    return this.cache.has(key)
+  }
+
+  clear(): void {
+    this.cache.clear()
+  }
+}
 
 async function resolveImageUrl(api: NonNullable<typeof window.pictureBrowserAPI>, item: ImageItem, forThumbnail: boolean, thumbnailWidth?: number, thumbnailHeight?: number) {
   if (forThumbnail && thumbnailWidth !== undefined && thumbnailHeight !== undefined) {
@@ -26,65 +75,6 @@ function getParentDirectory(filePath: string) {
   return filePath.includes('\\') ? parent.replace(/\//g, '\\') : parent
 }
 
-const sortOptions: Array<{ value: SortField; label: string }> = [
-  { value: 'name', label: 'Name' },
-  { value: 'size', label: 'File Size' },
-  { value: 'resolution', label: 'Resolution' },
-  { value: 'modified', label: 'Modified Date' },
-]
-
-const fitOptions: Array<{ value: FitMode; label: string }> = [
-  { value: 'actual', label: 'Actual Size' },
-  { value: 'fit-width', label: 'Fit Width' },
-  { value: 'fit-height', label: 'Fit Height' },
-  { value: 'fit-screen', label: 'Fit Screen' },
-  { value: 'custom', label: 'Custom Size' },
-]
-
-function formatFileSize(value: number) {
-  if (value < 1024) {
-    return `${value} B`
-  }
-
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let size = value / 1024
-  let index = 0
-
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024
-    index += 1
-  }
-
-  return `${size.toFixed(size >= 100 ? 0 : 1)} ${units[index]}`
-}
-
-function formatDate(value: number) {
-  return new Date(value).toLocaleString()
-}
-
-function formatResolution(item: ImageItem) {
-  if (!item.width || !item.height) {
-    return 'Unknown'
-  }
-
-  return `${item.width} × ${item.height}`
-}
-
-function getViewerClassName(fitMode: FitMode) {
-  switch (fitMode) {
-    case 'actual':
-      return 'viewer-image viewer-image-actual'
-    case 'fit-width':
-      return 'viewer-image viewer-image-fit-width'
-    case 'fit-height':
-      return 'viewer-image viewer-image-fit-height'
-    case 'custom':
-      return 'viewer-image viewer-image-custom'
-    default:
-      return 'viewer-image viewer-image-fit-screen'
-  }
-}
-
 export default function App() {
   const api = window.pictureBrowserAPI
   const viewerStageRef = useRef<HTMLDivElement | null>(null)
@@ -104,7 +94,7 @@ export default function App() {
     initialDistance: 0,
     initialZoom: 100,
   })
-  const imageUrlCacheRef = useRef<Record<string, string>>({})
+  const imageUrlCacheRef = useRef(new LRUCache<string, string>(IMAGE_CACHE_MAX_SIZE))
   const loadedThumbnailPathsRef = useRef<Set<string>>(new Set())
   const [directoryPath, setDirectoryPath] = useState('')
   const [images, setImages] = useState<ImageItem[]>([])
@@ -124,53 +114,62 @@ export default function App() {
   const [naturalImageSize, setNaturalImageSize] = useState({ width: 0, height: 0 })
   const [picturePan, setPicturePan] = useState({ x: 0, y: 0 })
   const [thumbnailSize, setThumbnailSize] = useState<{ width: number; height: number }>({ width: 96, height: 72 })
-
-  const sortedImages = useMemo(() => {
-    const sorted = [...images].sort((a, b) => {
-      if (sortField === 'name') {
-        return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+  const [isSlideshowPlaying, setIsSlideshowPlaying] = useState(false)
+  const [isSlideshowConfigOpen, setIsSlideshowConfigOpen] = useState(false)
+  const [tagIndex, setTagIndex] = useState<TagIndex | null>(null)
+  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set())
+  const [tagFilterMode, setTagFilterMode] = useState<TagFilterMode>('and')
+  const [isTagFilterOpen, setIsTagFilterOpen] = useState(false)
+  const [slideshowConfig, setSlideshowConfig] = useState<SlideshowConfig>(() => {
+    const saved = localStorage.getItem('slideshowConfig')
+    if (saved) {
+      try {
+        return JSON.parse(saved)
+      } catch {
+        // Fall back to defaults
       }
-      if (sortField === 'size') {
-        return a.size - b.size
-      }
-      if (sortField === 'modified') {
-        return a.modifiedTime - b.modifiedTime
-      }
-      if (a.resolution === null && b.resolution === null) return 0
-      if (a.resolution === null) return -1
-      if (b.resolution === null) return 1
-      return a.resolution - b.resolution
-    })
-    return sortDirection === 'asc' ? sorted : sorted.reverse()
-  }, [images, sortField, sortDirection])
-
-  const selectedImage = sortedImages[selectedIndex] ?? null
-  const viewerClassName = `${getViewerClassName(fitMode)}${isPictureMode ? ' viewer-image-picture-mode' : ''}`
-  const viewerStageClassName = `viewer-stage viewer-stage-${fitMode}${isPictureMode ? ' viewer-stage-picture-mode' : ''}`
-  const viewerCanvasClassName = `viewer-canvas viewer-canvas-${fitMode}${isPictureMode ? ' viewer-canvas-picture-mode' : ''}`
-  const customPixelWidth = naturalImageSize.width > 0 ? `${Math.round((naturalImageSize.width * customZoomPercent) / 100)}px` : `${customZoomPercent}%`
-  const viewerImageStyle = fitMode === 'custom'
-    ? { width: customPixelWidth, height: 'auto', maxWidth: 'none', maxHeight: 'none' }
-    : undefined
-  const pictureModeImageStyle = (() => {
-    if (!isPictureMode) {
-      return viewerImageStyle
     }
-
-    const rendered = getRenderedImageSize()
-
-    if (rendered.width <= 0 || rendered.height <= 0) {
-      return { transform: `translate(${picturePan.x}px, ${picturePan.y}px)` }
-    }
-
     return {
-      width: `${Math.round(rendered.width)}px`,
-      height: `${Math.round(rendered.height)}px`,
-      maxWidth: 'none',
-      maxHeight: 'none',
-      transform: `translate(${picturePan.x}px, ${picturePan.y}px)`,
+      intervalMs: 4000,
+      order: 'forward',
+      loop: true,
+      stopAtEnd: false,
+      transition: 'crossfade',
+      transitionMs: 400,
     }
-  })()
+  })
+
+  useEffect(() => {
+    localStorage.setItem('slideshowConfig', JSON.stringify(slideshowConfig))
+  }, [slideshowConfig])
+
+  const selectedImage = images[selectedIndex] ?? null
+
+  const filteredImages = useMemo(() => {
+    if (!tagIndex || selectedTags.size === 0) {
+      return images
+    }
+
+    const selectedTagsArray = Array.from(selectedTags)
+
+    return images.filter((image) => {
+      const imageName = image.name.replace(/\.[^/.]+$/, '')
+      const tagEntry = tagIndex.images[imageName]
+
+      if (!tagEntry) {
+        return false
+      }
+
+      if (tagFilterMode === 'and') {
+        return selectedTagsArray.every((tag) => tagEntry.tags.includes(tag))
+      } else {
+        return selectedTagsArray.some((tag) => tagEntry.tags.includes(tag))
+      }
+    })
+  }, [images, tagIndex, selectedTags, tagFilterMode])
+
+  const displayImages = filteredImages
+  const displaySelectedIndex = filteredImages.findIndex((img) => img.path === selectedImage?.path) ?? 0
 
   function clampZoomPercent(value: number) {
     return Math.max(MIN_CUSTOM_ZOOM, Math.min(MAX_CUSTOM_ZOOM, Math.round(value)))
@@ -273,16 +272,34 @@ export default function App() {
   }
 
   function goToNextImage() {
-    setSelectedIndex((current: number) => Math.min(current + 1, Math.max(sortedImages.length - 1, 0)))
+    setSelectedIndex((current: number) => Math.min(current + 1, Math.max(images.length - 1, 0)))
   }
 
   const statusText = useMemo(() => {
-    if (images.length === 0) {
+    if (displayImages.length === 0) {
       return 'No images loaded'
     }
 
-    return `${selectedIndex + 1} / ${sortedImages.length}`
-  }, [sortedImages.length, selectedIndex])
+    return `${displaySelectedIndex + 1} / ${displayImages.length}`
+  }, [displayImages.length, displaySelectedIndex])
+
+  useSlideshow({
+    isPlaying: isSlideshowPlaying,
+    config: slideshowConfig,
+    imageCount: displayImages.length,
+    currentIndex: displaySelectedIndex,
+    onNext: () => setSelectedIndex((current) => {
+      const idx = displayImages.findIndex((img) => img.path === images[current]?.path)
+      const nextIdx = Math.min(idx + 1, displayImages.length - 1)
+      return images.findIndex((img) => img.path === displayImages[nextIdx]?.path)
+    }),
+    onPrevious: () => setSelectedIndex((current) => {
+      const idx = displayImages.findIndex((img) => img.path === images[current]?.path)
+      const prevIdx = Math.max(idx - 1, 0)
+      return images.findIndex((img) => img.path === displayImages[prevIdx]?.path)
+    }),
+    onShuffleIndex: (index) => setSelectedIndex(images.findIndex((img) => img.path === displayImages[index]?.path)),
+  })
 
   useEffect(() => {
     if (!api) {
@@ -365,7 +382,7 @@ export default function App() {
 
       if (event.key === 'End') {
         event.preventDefault()
-        setSelectedIndex(Math.max(sortedImages.length - 1, 0))
+        setSelectedIndex(Math.max(images.length - 1, 0))
         return
       }
 
@@ -378,6 +395,18 @@ export default function App() {
       if (event.key === 'Escape' && isHelpOpen) {
         event.preventDefault()
         setIsHelpOpen(false)
+        return
+      }
+
+      if (event.key === 'Escape' && isSlideshowPlaying) {
+        event.preventDefault()
+        setIsSlideshowPlaying(false)
+        return
+      }
+
+      if (event.key === ' ') {
+        event.preventDefault()
+        setIsSlideshowPlaying((current) => !current)
         return
       }
 
@@ -415,7 +444,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [sortedImages.length, isHelpOpen, isPictureMode])
+  }, [images.length, isHelpOpen, isPictureMode])
 
   useEffect(() => {
     const onMouseMove = (event: MouseEvent) => {
@@ -475,16 +504,21 @@ export default function App() {
         setError('Directory not found or inaccessible.')
         setImages([])
         setSelectedIndex(0)
+        setTagIndex(null)
+        setSelectedTags(new Set())
         return
       }
 
       const loadedImages = await api.loadDirectory(pathToLoad, sortField, sortDirection)
+      const tagData = await api.readTagIndex(pathToLoad)
 
       setDirectoryPath(pathToLoad)
       setImages(loadedImages)
+      setTagIndex(tagData)
+      setSelectedTags(new Set())
       setThumbnailUrls({})
       loadedThumbnailPathsRef.current.clear()
-      imageUrlCacheRef.current = {}
+      imageUrlCacheRef.current.clear()
       setSelectedImageUrl('')
       setPicturePan({ x: 0, y: 0 })
       setSelectedIndex(preferredFilePath ? getSelectedImageIndex(loadedImages, preferredFilePath) : 0)
@@ -568,7 +602,7 @@ export default function App() {
     setIsImageLoading(true)
     let isCancelled = false
 
-    const cachedUrl = imageUrlCacheRef.current[selectedImage.path]
+    const cachedUrl = imageUrlCacheRef.current.get(selectedImage.path)
     if (cachedUrl) {
       setSelectedImageUrl(cachedUrl)
       return
@@ -576,7 +610,7 @@ export default function App() {
 
     void resolveImageUrl(api, selectedImage, false).then((url) => {
       if (!isCancelled) {
-        imageUrlCacheRef.current[selectedImage.path] = url
+        imageUrlCacheRef.current.set(selectedImage.path, url)
         setSelectedImageUrl(url)
       }
     }).catch(() => {
@@ -589,6 +623,55 @@ export default function App() {
       isCancelled = true
     }
   }, [api, selectedImage])
+
+  useEffect(() => {
+    if (!api || images.length === 0) {
+      return
+    }
+
+    const preloadRange = 2
+    const indicesToPreload: number[] = []
+
+    for (let i = 1; i <= preloadRange; i++) {
+      const nextIndex = selectedIndex + i
+      const prevIndex = selectedIndex - i
+
+      if (nextIndex < images.length) {
+        indicesToPreload.push(nextIndex)
+      }
+      if (prevIndex >= 0) {
+        indicesToPreload.push(prevIndex)
+      }
+    }
+
+    let isCancelled = false
+
+    void Promise.all(
+      indicesToPreload.map(async (index) => {
+        const image = images[index]
+        if (!image || imageUrlCacheRef.current.has(image.path)) {
+          return null
+        }
+
+        try {
+          const url = await resolveImageUrl(api, image, false)
+          if (!isCancelled) {
+            imageUrlCacheRef.current.set(image.path, url)
+            const img = new Image()
+            img.src = url
+            void img.decode()
+          }
+        } catch {
+          // Ignore preload errors
+        }
+        return null
+      })
+    )
+
+    return () => {
+      isCancelled = true
+    }
+  }, [api, images, selectedIndex])
 
   useEffect(() => {
     setPicturePan({ x: 0, y: 0 })
@@ -616,20 +699,20 @@ export default function App() {
       block: 'center',
       inline: 'nearest',
     })
-  }, [selectedIndex, sortedImages])
+  }, [selectedIndex, images])
 
   useEffect(() => {
     setThumbnailUrls({})
   }, [thumbnailSize])
 
   useEffect(() => {
-    if (!api || sortedImages.length === 0) {
+    if (!api || images.length === 0) {
       setThumbnailUrls({})
       loadedThumbnailPathsRef.current.clear()
       return
     }
 
-    const priorityImages = sortedImages.slice(Math.max(0, selectedIndex - 30), Math.min(sortedImages.length, selectedIndex + 31))
+    const priorityImages = images.slice(Math.max(0, selectedIndex - 30), Math.min(images.length, selectedIndex + 31))
     const pendingImages = priorityImages.filter((item) => !loadedThumbnailPathsRef.current.has(item.path))
 
     if (pendingImages.length === 0) {
@@ -637,36 +720,53 @@ export default function App() {
     }
 
     let isCancelled = false
+    let activeCount = 0
+    let index = 0
+    const results: Array<[string, string]> = []
 
-    void Promise.all(
-      pendingImages.map(async (item) => {
-        const url = await resolveImageUrl(api, item, true, thumbnailSize.width, thumbnailSize.height)
-        return [item.path, url] as const
-      }),
-    ).then((entries) => {
-      if (isCancelled) {
+    const processNext = async () => {
+      if (isCancelled || index >= pendingImages.length) {
         return
       }
 
-      for (const [filePath] of entries) {
-        loadedThumbnailPathsRef.current.add(filePath)
-      }
+      while (activeCount < THUMBNAIL_CONCURRENCY && index < pendingImages.length) {
+        const currentIndex = index++
+        const item = pendingImages[currentIndex]
+        activeCount++
 
-      setThumbnailUrls((current) => {
-        const next = { ...current }
-        for (const [filePath, url] of entries) {
-          next[filePath] = url
-        }
-        return next
-      })
-    }).catch((err) => {
-      console.error('Failed to load thumbnails:', err)
-    })
+        resolveImageUrl(api, item, true, thumbnailSize.width, thumbnailSize.height)
+          .then((url) => {
+            if (!isCancelled) {
+              results.push([item.path, url])
+              loadedThumbnailPathsRef.current.add(item.path)
+            }
+          })
+          .catch((err) => {
+            console.error('Failed to load thumbnail:', err)
+          })
+          .finally(() => {
+            activeCount--
+            if (!isCancelled && index < pendingImages.length) {
+              void processNext()
+            } else if (activeCount === 0) {
+              setThumbnailUrls((current) => {
+                const next = { ...current }
+                for (const [filePath, url] of results) {
+                  next[filePath] = url
+                }
+                return next
+              })
+            }
+          })
+      }
+    }
+
+    void processNext()
 
     return () => {
       isCancelled = true
     }
-  }, [api, sortedImages, selectedIndex, thumbnailSize])
+  }, [api, images, selectedIndex, thumbnailSize])
 
   function handleViewerWheel(event: ReactWheelEvent<HTMLDivElement>) {
     if (event.ctrlKey) {
@@ -775,211 +875,115 @@ export default function App() {
 
   return (
     <div className={`app-shell${isPictureMode ? ' app-shell-picture-mode' : ''}`}>
-      <header className={`toolbar${isPictureMode ? ' toolbar-hidden' : ''}`}>
-        <div className="toolbar-path-group">
-          <input
-            className="path-input"
-            value={directoryPath}
-            onChange={(event) => setDirectoryPath(event.target.value)}
-            placeholder="Enter local path or network path, e.g. /home/user/Pictures, /Volumes/server/share, or C:\\Pictures"
-          />
-          <button className="toolbar-button" onClick={() => void loadDirectory()} disabled={isLoading}>
-            Open
-          </button>
-          <button className="toolbar-button toolbar-button-secondary" onClick={() => void handleBrowse()} disabled={isLoading}>
-            Browse
-          </button>
-          <button className="toolbar-button toolbar-button-secondary" onClick={() => void handleOpenPicture()} disabled={isLoading}>
-            Open Picture
-          </button>
-        </div>
-        <div className="toolbar-controls">
-          <label className="control-group">
-            <span>Sort</span>
-            <select value={sortField} onChange={(event) => setSortField(event.target.value as SortField)}>
-              {sortOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="toolbar-button toolbar-button-secondary"
-            onClick={() => setSortDirection((value: SortDirection) => (value === 'asc' ? 'desc' : 'asc'))}
-          >
-            {sortDirection === 'asc' ? 'Ascending' : 'Descending'}
-          </button>
-          <label className="control-group">
-            <span>Fit</span>
-            <select value={fitMode} onChange={(event) => changeFitMode(event.target.value as FitMode)}>
-              {fitOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="control-group">
-            <span>Thumbnails</span>
-            <select
-              value={`${thumbnailSize.width}x${thumbnailSize.height}`}
-              onChange={(event) => {
-                const [w, h] = event.target.value.split('x').map(Number)
-                setThumbnailSize({ width: w, height: h })
-              }}
-            >
-              <option value="64x48">Small</option>
-              <option value="96x72">Medium</option>
-              <option value="128x96">Large</option>
-              <option value="192x144">Extra Large</option>
-            </select>
-          </label>
-          {fitMode === 'custom' ? (
-            <label className="control-group control-group-zoom">
-              <span>Zoom</span>
-              <input
-                className="zoom-input"
-                type="number"
-                min={MIN_CUSTOM_ZOOM}
-                max={MAX_CUSTOM_ZOOM}
-                step={ZOOM_STEP}
-                value={customZoomPercent}
-                onChange={(event) => setCustomZoomPercent(clampZoomPercent(Number(event.target.value) || 100))}
-              />
-              <span>%</span>
-            </label>
-          ) : null}
-          <button className="toolbar-button" onClick={() => void handleToggleFullscreen()}>
-            {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-          </button>
-          <button className="toolbar-button toolbar-button-secondary" onClick={() => void handleTogglePictureMode()} disabled={!selectedImage}>
-            {isPictureMode ? 'Exit Picture Mode' : 'Picture Mode'}
-          </button>
-          <button className="toolbar-button toolbar-button-secondary toolbar-help-button" onClick={() => setIsHelpOpen(true)}>
-            ?
-          </button>
-        </div>
-      </header>
+      <Toolbar
+        directoryPath={directoryPath}
+        onDirectoryPathChange={setDirectoryPath}
+        onOpen={() => void loadDirectory()}
+        onBrowse={() => void handleBrowse()}
+        onOpenPicture={() => void handleOpenPicture()}
+        sortField={sortField}
+        onSortFieldChange={setSortField}
+        sortDirection={sortDirection}
+        onSortDirectionChange={(dir) => setSortDirection(dir)}
+        fitMode={fitMode}
+        onFitModeChange={changeFitMode}
+        thumbnailSize={thumbnailSize}
+        onThumbnailSizeChange={setThumbnailSize}
+        customZoomPercent={customZoomPercent}
+        onCustomZoomPercentChange={setCustomZoomPercent}
+        isFullscreen={isFullscreen}
+        onToggleFullscreen={() => void handleToggleFullscreen()}
+        isPictureMode={isPictureMode}
+        onTogglePictureMode={() => void handleTogglePictureMode()}
+        onShowHelp={() => setIsHelpOpen(true)}
+        onShowSlideshowConfig={() => setIsSlideshowConfigOpen(true)}
+        hasTagIndex={tagIndex !== null}
+        onShowTagFilter={() => setIsTagFilterOpen(true)}
+        isLoading={isLoading}
+        hasSelectedImage={!!selectedImage}
+        isHidden={isPictureMode}
+      />
 
       <main className={`content-grid${isPictureMode ? ' content-grid-picture-mode' : ''}`}>
-        <aside className={`sidebar${isPictureMode ? ' sidebar-hidden' : ''}`}>
-          <div className="sidebar-header">
-            <span>{statusText}</span>
-            {isLoading ? <span>Loading...</span> : null}
-          </div>
-          <div
-            ref={thumbnailListRef}
-            className="thumbnail-list"
-            style={{
-              '--thumbnail-width': `${thumbnailSize.width}px`,
-              '--thumbnail-height': `${thumbnailSize.height}px`,
-            } as React.CSSProperties}
-          >
-            {sortedImages.map((image, index) => (
-              <button
-                key={image.path}
-                className={`thumbnail-card${index === selectedIndex ? ' thumbnail-card-selected' : ''}`}
-                onClick={() => setSelectedIndex(index)}
-                title={image.name}
-              >
-                <img className="thumbnail-image" src={thumbnailUrls[image.path] ?? ''} alt={image.name} loading="lazy" />
-                <div className="thumbnail-meta">
-                  <strong>{image.name}</strong>
-                  <span>{formatResolution(image)}</span>
-                  <span>{formatFileSize(image.size)}</span>
-                </div>
-              </button>
-            ))}
-          </div>
-        </aside>
-
+        <Sidebar
+          images={displayImages}
+          selectedIndex={displaySelectedIndex}
+          onImageSelect={(index) => setSelectedIndex(images.findIndex((img) => img.path === displayImages[index]?.path))}
+          thumbnailUrls={thumbnailUrls}
+          thumbnailSize={thumbnailSize}
+          statusText={statusText}
+          isLoading={isLoading}
+          isHidden={isPictureMode}
+          tagIndex={tagIndex}
+        />
         <section className="viewer-panel">
-          {selectedImage ? (
-            <>
-              <div
-                ref={viewerStageRef}
-                className={viewerStageClassName}
-                onWheel={handleViewerWheel}
-                onMouseDown={handleViewerMouseDown}
-                onPointerDown={handleViewerPointerDown}
-                onPointerMove={handleViewerPointerMove}
-                onPointerUp={handleViewerPointerUp}
-                onPointerCancel={handleViewerPointerUp}
-              >
-                <div className={viewerCanvasClassName}>
-                  <img
-                    ref={viewerImageRef}
-                    className={viewerClassName}
-                    style={pictureModeImageStyle}
-                    src={selectedImageUrl}
-                    alt={selectedImage.name}
-                    draggable={false}
-                    onLoad={(event) => {
-                      setNaturalImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
-                      setIsImageLoading(false)
-                    }}
-                    onError={() => setIsImageLoading(false)}
-                    onDragStart={(event) => event.preventDefault()}
-                  />
-                  {isImageLoading ? (
-                    <div className="viewer-loading">
-                      <div className="viewer-loading-spinner" />
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-              <div className={`viewer-info-bar${isPictureMode ? ' viewer-info-bar-hidden' : ''}`}>
-                <div>
-                  <strong>{selectedImage.name}</strong>
-                </div>
-                <div>{formatResolution(selectedImage)}</div>
-                <div>{formatFileSize(selectedImage.size)}</div>
-                <div>{formatDate(selectedImage.modifiedTime)}</div>
-                <div>{selectedImage.isAnimated ? 'Animated' : 'Static'}</div>
-              </div>
-            </>
-          ) : (
-            <div className="empty-state">
-              <h1>Picture Browser</h1>
-              <p>Open a local folder or network share to browse images.</p>
-              <p>Use Left and Right arrow keys to move between pictures.</p>
-            </div>
-          )}
-          {error ? <div className="error-banner">{error}</div> : null}
-          {isHelpOpen ? (
-            <div className="help-overlay" onClick={() => setIsHelpOpen(false)}>
-              <div className="help-dialog" onClick={(event) => event.stopPropagation()}>
-                <div className="help-dialog-header">
-                  <h2>Controls</h2>
-                  <button className="toolbar-button toolbar-button-secondary" onClick={() => setIsHelpOpen(false)}>
-                    Close
-                  </button>
-                </div>
-                <div className="help-grid">
-                  <div>
-                    <h3>Keyboard</h3>
-                    <p>Left / Right: Previous / Next picture</p>
-                    <p>Home / End: First / Last picture</p>
-                    <p>F: Toggle fullscreen</p>
-                    <p>P: Toggle picture mode</p>
-                    <p>Esc: Exit picture mode or close help</p>
-                    <p>1 / 2 / 3 / 4: Actual / Fit Width / Fit Height / Fit Screen</p>
-                    <p>Ctrl + Scroll: Zoom in / out and switch to Custom Size</p>
-                  </div>
-                  <div>
-                    <h3>Mouse</h3>
-                    <p>Mouse wheel: Previous / Next picture</p>
-                    <p>Left click + drag: Pan oversized image</p>
-                    <p>Custom Size: Use zoom percentage or Ctrl + Scroll</p>
-                    <p>Click a thumbnail: Select picture</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : null}
+          <Viewer
+            selectedImage={selectedImage}
+            selectedImageUrl={selectedImageUrl}
+            fitMode={fitMode}
+            customZoomPercent={customZoomPercent}
+            isPictureMode={isPictureMode}
+            picturePan={picturePan}
+            naturalImageSize={naturalImageSize}
+            isImageLoading={isImageLoading}
+            isSlideshowPlaying={isSlideshowPlaying}
+            slideshowTransition={slideshowConfig.transition}
+            slideshowTransitionMs={slideshowConfig.transitionMs}
+            onWheel={handleViewerWheel}
+            onMouseDown={handleViewerMouseDown}
+            onPointerDown={handleViewerPointerDown}
+            onPointerMove={handleViewerPointerMove}
+            onPointerUp={handleViewerPointerUp}
+            onPointerCancel={handleViewerPointerUp}
+            onImageLoad={(event) => {
+              setNaturalImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+              setIsImageLoading(false)
+            }}
+            onImageError={() => setIsImageLoading(false)}
+            viewerStageRef={viewerStageRef}
+            viewerImageRef={viewerImageRef}
+            tagIndex={tagIndex}
+          />
         </section>
       </main>
+      {error ? <div className="error-banner">{error}</div> : null}
+      <HelpDialog isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
+      {isTagFilterOpen && tagIndex && (
+        <div className="modal-overlay" onClick={() => setIsTagFilterOpen(false)}>
+          <div className="modal-content" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Tag Filter</h2>
+              <button className="modal-close" onClick={() => setIsTagFilterOpen(false)}>
+                ×
+              </button>
+            </div>
+            <TagFilter
+              curatedTags={tagIndex.curatedTags}
+              selectedTags={selectedTags}
+              mode={tagFilterMode}
+              onTagToggle={(tag) => {
+                setSelectedTags((prev) => {
+                  const next = new Set(prev)
+                  if (next.has(tag)) {
+                    next.delete(tag)
+                  } else {
+                    next.add(tag)
+                  }
+                  return next
+                })
+              }}
+              onModeChange={setTagFilterMode}
+              onClear={() => setSelectedTags(new Set())}
+            />
+          </div>
+        </div>
+      )}
+      <SlideshowConfigDialog
+        config={slideshowConfig}
+        onConfigChange={setSlideshowConfig}
+        isOpen={isSlideshowConfigOpen}
+        onClose={() => setIsSlideshowConfigOpen(false)}
+      />
     </div>
   )
 }

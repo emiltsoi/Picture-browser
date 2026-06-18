@@ -16,6 +16,16 @@ type ImageItem = {
   isAnimated: boolean
 }
 
+type TagIndex = {
+  version: number
+  query?: string
+  lastScraped?: string
+  lastPostId?: number
+  totalImages: number
+  curatedTags: string[]
+  images: Record<string, { tags: string[]; ext: string; sizeKb: number }>
+}
+
 declare global {
   interface Window {
     pictureBrowserAPI?: {
@@ -28,6 +38,11 @@ declare global {
       toFileUrl: (filePath: string) => Promise<string>
       toDataUrl: (filePath: string) => Promise<string>
       toThumbnailDataUrl: (filePath: string, width: number, height: number) => Promise<string>
+      getInitialFilePath: () => Promise<string | null>
+      loadDimensions: (filePaths: string[]) => Promise<Array<{ path: string; width: number | null; height: number | null; resolution: number | null }>>
+      readTagIndex: (directoryPath: string) => Promise<TagIndex | null>
+      onFileOpenedFromAssociation: (callback: (filePath: string) => void) => () => void
+      onMenuAction: (callback: (action: string) => void) => () => void
     }
   }
 }
