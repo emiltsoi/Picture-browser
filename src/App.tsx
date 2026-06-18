@@ -268,11 +268,19 @@ export default function App() {
   }
 
   function goToPreviousImage() {
-    setSelectedIndex((current: number) => Math.max(current - 1, 0))
+    setSelectedIndex((current: number) => {
+      const idx = displayImages.findIndex((img) => img.path === images[current]?.path)
+      const prevIdx = Math.max(idx - 1, 0)
+      return images.findIndex((img) => img.path === displayImages[prevIdx]?.path)
+    })
   }
 
   function goToNextImage() {
-    setSelectedIndex((current: number) => Math.min(current + 1, Math.max(images.length - 1, 0)))
+    setSelectedIndex((current: number) => {
+      const idx = displayImages.findIndex((img) => img.path === images[current]?.path)
+      const nextIdx = Math.min(idx + 1, displayImages.length - 1)
+      return images.findIndex((img) => img.path === displayImages[nextIdx]?.path)
+    })
   }
 
   const statusText = useMemo(() => {
@@ -376,13 +384,13 @@ export default function App() {
 
       if (event.key === 'Home') {
         event.preventDefault()
-        setSelectedIndex(0)
+        setSelectedIndex(images.findIndex((img) => img.path === displayImages[0]?.path))
         return
       }
 
       if (event.key === 'End') {
         event.preventDefault()
-        setSelectedIndex(Math.max(images.length - 1, 0))
+        setSelectedIndex(images.findIndex((img) => img.path === displayImages[displayImages.length - 1]?.path))
         return
       }
 
@@ -632,18 +640,20 @@ export default function App() {
   }, [api, selectedImage])
 
   useEffect(() => {
-    if (!api || images.length === 0) {
+    if (!api || displayImages.length === 0) {
       return
     }
 
+    // Preload neighbors within the FILTERED list so navigation after tag
+    // filtering hits the cache instead of loading from disk each time.
     const preloadRange = 2
     const indicesToPreload: number[] = []
 
     for (let i = 1; i <= preloadRange; i++) {
-      const nextIndex = selectedIndex + i
-      const prevIndex = selectedIndex - i
+      const nextIndex = displaySelectedIndex + i
+      const prevIndex = displaySelectedIndex - i
 
-      if (nextIndex < images.length) {
+      if (nextIndex < displayImages.length) {
         indicesToPreload.push(nextIndex)
       }
       if (prevIndex >= 0) {
@@ -655,7 +665,7 @@ export default function App() {
 
     void Promise.all(
       indicesToPreload.map(async (index) => {
-        const image = images[index]
+        const image = displayImages[index]
         if (!image || imageUrlCacheRef.current.has(image.path)) {
           return null
         }
@@ -678,7 +688,7 @@ export default function App() {
     return () => {
       isCancelled = true
     }
-  }, [api, images, selectedIndex])
+  }, [api, displayImages, displaySelectedIndex])
 
   useEffect(() => {
     setPicturePan({ x: 0, y: 0 })
@@ -713,13 +723,15 @@ export default function App() {
   }, [thumbnailSize])
 
   useEffect(() => {
-    if (!api || images.length === 0) {
+    if (!api || displayImages.length === 0) {
       setThumbnailUrls({})
       loadedThumbnailPathsRef.current.clear()
       return
     }
 
-    const priorityImages = images.slice(Math.max(0, selectedIndex - 30), Math.min(images.length, selectedIndex + 31))
+    // Load thumbnails for the FILTERED list near the current selection so the
+    // visible (filtered) thumbnails are prioritized instead of full-album ones.
+    const priorityImages = displayImages.slice(Math.max(0, displaySelectedIndex - 30), Math.min(displayImages.length, displaySelectedIndex + 31))
     const pendingImages = priorityImages.filter((item) => !loadedThumbnailPathsRef.current.has(item.path))
 
     if (pendingImages.length === 0) {
@@ -773,7 +785,7 @@ export default function App() {
     return () => {
       isCancelled = true
     }
-  }, [api, images, selectedIndex, thumbnailSize])
+  }, [api, displayImages, displaySelectedIndex, thumbnailSize])
 
   function handleViewerWheel(event: ReactWheelEvent<HTMLDivElement>) {
     if (event.ctrlKey) {
@@ -965,7 +977,7 @@ export default function App() {
               </button>
             </div>
             <TagFilter
-              curatedTags={tagIndex.curatedTags}
+              curatedTags={tagIndex.curatedTags || Object.values(tagIndex.images).flatMap(entry => entry.tags).filter((tag, index, self) => self.indexOf(tag) === index)}
               selectedTags={selectedTags}
               mode={tagFilterMode}
               onTagToggle={(tag) => {
