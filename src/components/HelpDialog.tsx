@@ -71,6 +71,7 @@ export default function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
             <p>Home / End: First / Last picture</p>
             <p>F: Toggle fullscreen</p>
             <p>P: Toggle picture mode</p>
+            <p>Space: Start / Stop slideshow</p>
             <p>Esc: Exit picture mode or close help</p>
             <p>1 / 2 / 3 / 4: Actual / Fit Width / Fit Height / Fit Screen</p>
             <p>Ctrl + Scroll: Zoom in / out and switch to Custom Size</p>
