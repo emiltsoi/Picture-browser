@@ -12,3 +12,19 @@ export type ImageItem = {
   mimeType: string
   isAnimated: boolean
 }
+
+export type TagIndex = {
+  version: number
+  query?: string
+  lastScraped?: string
+  lastPostId?: number
+  totalImages: number
+  curatedTags: string[]
+  images: Record<string, TagImageEntry>
+}
+
+export type TagImageEntry = {
+  tags: string[]
+  ext: string
+  sizeKb: number
+}

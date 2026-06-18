@@ -3,21 +3,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { imageSize } from 'image-size'
-
-type SortField = 'name' | 'size' | 'resolution' | 'modified'
-type SortDirection = 'asc' | 'desc'
-
-type ImageItem = {
-  path: string
-  name: string
-  size: number
-  modifiedTime: number
-  width: number | null
-  height: number | null
-  resolution: number | null
-  mimeType: string
-  isAnimated: boolean
-}
+import crypto from 'node:crypto'
+import type { SortField, SortDirection, ImageItem, TagIndex } from './types.js'
 
 const supportedExtensions = new Set([
   '.jpg',
@@ -113,6 +100,43 @@ async function fileToDataUrl(filePath: string) {
 async function fileToThumbnailDataUrl(filePath: string, width: number, height: number) {
   const thumbnail = await nativeImage.createThumbnailFromPath(filePath, { width, height })
   return thumbnail.toDataURL()
+}
+
+function getThumbnailCacheDir() {
+  return path.join(app.getPath('userData'), 'thumbs')
+}
+
+function getThumbnailCacheKey(filePath: string, mtime: number, size: number, width: number, height: number) {
+  const hash = crypto
+    .createHash('sha256')
+    .update(`${filePath}|${mtime}|${size}|${width}|${height}`)
+    .digest('hex')
+  return hash
+}
+
+async function getCachedThumbnail(cacheKey: string): Promise<string | null> {
+  try {
+    const cacheDir = getThumbnailCacheDir()
+    const cachePath = path.join(cacheDir, `${cacheKey}.png`)
+    const data = await fs.readFile(cachePath)
+    return `data:image/png;base64,${data.toString('base64')}`
+  } catch {
+    return null
+  }
+}
+
+async function cacheThumbnail(cacheKey: string, dataUrl: string): Promise<void> {
+  try {
+    const cacheDir = getThumbnailCacheDir()
+    await fs.mkdir(cacheDir, { recursive: true })
+    
+    const base64Data = dataUrl.replace(/^data:image\/\w+;base64,/, '')
+    const buffer = Buffer.from(base64Data, 'base64')
+    const cachePath = path.join(cacheDir, `${cacheKey}.png`)
+    await fs.writeFile(cachePath, buffer)
+  } catch (error) {
+    console.error('Failed to cache thumbnail:', error)
+  }
 }
 
 function getImageDimensions(filePath: string) {
@@ -243,9 +267,7 @@ app.whenReady().then(() => {
     pendingOpenFilePath = null
   }
 
-  if (initialFilePath) {
-    ipcMain.handle('file:get-initial-path', () => initialFilePath)
-  }
+  ipcMain.handle('file:get-initial-path', () => initialFilePath || null)
 
   ipcMain.handle('directory:pick', async () => {
     const result = await dialog.showOpenDialog({
@@ -314,7 +336,52 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('file:to-thumbnail-data-url', async (_event, filePath: string, width: number, height: number) => {
-    return fileToThumbnailDataUrl(filePath, width, height)
+    try {
+      const stats = await fs.stat(filePath)
+      const cacheKey = getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size, width, height)
+
+      const cached = await getCachedThumbnail(cacheKey)
+      if (cached) {
+        return cached
+      }
+
+      const dataUrl = await fileToThumbnailDataUrl(filePath, width, height)
+      void cacheThumbnail(cacheKey, dataUrl)
+      return dataUrl
+    } catch (error) {
+      console.error('Failed to generate thumbnail:', error)
+      return fileToThumbnailDataUrl(filePath, width, height)
+    }
+  })
+
+  ipcMain.handle('tags:read-index', async (_event, directoryPath: string) => {
+    try {
+      const tagsPath = path.join(directoryPath, '_tags.json')
+      const exists = await fs.access(tagsPath).then(() => true).catch(() => false)
+      if (!exists) {
+        return null
+      }
+      const content = await fs.readFile(tagsPath, 'utf-8')
+      return JSON.parse(content) as TagIndex
+    } catch (error) {
+      console.error('Failed to read tags index:', error)
+      return null
+    }
+  })
+
+  ipcMain.handle('directory:load-dimensions', async (_event, filePaths: string[]) => {
+    const results = await Promise.all(
+      filePaths.map(async (filePath) => {
+        const { width, height } = getImageDimensions(filePath)
+        return {
+          path: filePath,
+          width,
+          height,
+          resolution: width && height ? width * height : null,
+        }
+      })
+    )
+    return results
   })
 
   createWindow()
