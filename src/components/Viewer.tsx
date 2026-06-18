@@ -1,6 +1,6 @@
 import type { FitMode, ImageItem, SlideshowTransition, TagIndex } from '../types'
 import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 interface ViewerProps {
   selectedImage: ImageItem | null
@@ -74,7 +74,12 @@ function getViewerClassName(fitMode: FitMode) {
   }
 }
 
-function getRenderedImageSize(naturalImageSize: { width: number; height: number }, fitMode: FitMode, customZoomPercent: number) {
+function getRenderedImageSize(
+  naturalImageSize: { width: number; height: number },
+  fitMode: FitMode,
+  customZoomPercent: number,
+  viewport?: { width: number; height: number },
+) {
   const natW = naturalImageSize.width
   const natH = naturalImageSize.height
 
@@ -82,8 +87,10 @@ function getRenderedImageSize(naturalImageSize: { width: number; height: number 
     return { width: 0, height: 0 }
   }
 
-  const vpW = window.innerWidth
-  const vpH = window.innerHeight
+  // Use the actual viewer area (the stage) so transition images match the size
+  // the image is normally displayed at, instead of the full window.
+  const vpW = viewport?.width ?? window.innerWidth
+  const vpH = viewport?.height ?? window.innerHeight
 
   switch (fitMode) {
     case 'fit-screen': {
@@ -129,21 +136,53 @@ export default function Viewer({
   viewerImageRef,
   tagIndex,
 }: ViewerProps) {
-  const [prevImageUrl, setPrevImageUrl] = useState('')
-  const [isTransitioning, setIsTransitioning] = useState(false)
+  // `animating` is false on the first frame of a transition (images mount in
+  // their START state) then flipped to true on the next frame so CSS animates
+  // to the END state.
+  const [animating, setAnimating] = useState(false)
+  // Natural size of the outgoing image, captured when a transition begins so
+  // the outgoing image keeps its own aspect ratio instead of the incoming one.
+  const [prevNaturalSize, setPrevNaturalSize] = useState(naturalImageSize)
+  const prevImageUrlRef = useRef(selectedImageUrl)
+  // The parent resets naturalImageSize to {0,0} while the next image loads, so
+  // keep the last NON-ZERO size to size transition images correctly.
+  const lastNaturalSizeRef = useRef(naturalImageSize)
 
   useEffect(() => {
-    if (isSlideshowPlaying && slideshowTransition !== 'none' && selectedImageUrl !== prevImageUrl) {
-      setIsTransitioning(true)
-      const timer = setTimeout(() => {
-        setPrevImageUrl(selectedImageUrl)
-        setIsTransitioning(false)
-      }, slideshowTransitionMs)
-      return () => clearTimeout(timer)
-    } else {
-      setPrevImageUrl(selectedImageUrl)
+    if (naturalImageSize.width > 0 && naturalImageSize.height > 0) {
+      lastNaturalSizeRef.current = naturalImageSize
     }
-  }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, slideshowTransitionMs, prevImageUrl])
+  }, [naturalImageSize])
+
+  // Update ref when URL changes outside of slideshow
+  useEffect(() => {
+    if (!isSlideshowPlaying || slideshowTransition === 'none') {
+      prevImageUrlRef.current = selectedImageUrl
+      setPrevNaturalSize(lastNaturalSizeRef.current)
+    }
+  }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, naturalImageSize])
+
+  useEffect(() => {
+    if (isSlideshowPlaying && slideshowTransition !== 'none' && selectedImageUrl !== prevImageUrlRef.current) {
+      // Start transition. naturalImageSize has just been reset to {0,0} for the
+      // incoming image, so use the last non-zero size (the OLD image) for the
+      // outgoing image. Mount in the START state, then flip to END next frame.
+      setPrevNaturalSize(lastNaturalSizeRef.current)
+      setAnimating(false)
+      const raf = requestAnimationFrame(() => {
+        requestAnimationFrame(() => setAnimating(true))
+      })
+      const timer = setTimeout(() => {
+        prevImageUrlRef.current = selectedImageUrl
+        setAnimating(false)
+      }, slideshowTransitionMs)
+      return () => {
+        cancelAnimationFrame(raf)
+        clearTimeout(timer)
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, slideshowTransitionMs])
   const viewerClassName = `${getViewerClassName(fitMode)}${isPictureMode ? ' viewer-image-picture-mode' : ''}`
   const viewerStageClassName = `viewer-stage viewer-stage-${fitMode}${isPictureMode ? ' viewer-stage-picture-mode' : ''}`
   const viewerCanvasClassName = `viewer-canvas viewer-canvas-${fitMode}${isPictureMode ? ' viewer-canvas-picture-mode' : ''}`
@@ -197,13 +236,67 @@ export default function Viewer({
       }
     : {}
 
-  const crossfadeStyle = slideshowTransition === 'crossfade' && isTransitioning
-    ? { opacity: 0 }
+  // Outgoing image opacity for crossfade: starts at 1, animates to 0.
+  const crossfadeStyle = slideshowTransition === 'crossfade'
+    ? { opacity: animating ? 0 : 1 }
     : { opacity: 1 }
 
-  const slideStyle = slideshowTransition === 'slide' && isTransitioning
-    ? { transform: 'translateX(-100%)' }
-    : { transform: 'translateX(0)' }
+  // Center absolute positioned images during transitions
+  const absoluteCenterStyle = {
+    position: 'absolute' as const,
+    top: '50%',
+    left: '50%',
+  }
+
+  // Combine centering with slide transition.
+  // Incoming (isEntering): starts off-screen right, ends centered.
+  // Outgoing: starts centered, ends off-screen left.
+  const getSlideTransform = (isEntering: boolean) => {
+    if (slideshowTransition !== 'slide') return 'translate(-50%, -50%)'
+    if (isEntering) {
+      return animating ? 'translate(-50%, -50%)' : 'translate(-50%, -50%) translateX(100%)'
+    }
+    return animating ? 'translate(-50%, -50%) translateX(-100%)' : 'translate(-50%, -50%)'
+  }
+
+  // For transitions, size each image from its OWN natural size so outgoing and
+  // incoming images (which may have different aspect ratios) are not distorted.
+  const getTransitionImageStyle = (isEntering: boolean) => {
+    // Incoming uses the live size once loaded; until then fall back to the last
+    // known size so it never balloons to the natural/full size.
+    const incomingSize = naturalImageSize.width > 0 ? naturalImageSize : lastNaturalSizeRef.current
+    const sizeToUse = isEntering ? incomingSize : prevNaturalSize
+    // Measure the actual viewer stage so the transition image matches the size
+    // the image is displayed at (respecting current zoom/fit), not the window.
+    const stage = viewerStageRef.current
+    const viewport = stage
+      ? { width: stage.clientWidth, height: stage.clientHeight }
+      : undefined
+    const rendered = getRenderedImageSize(sizeToUse, fitMode, customZoomPercent, viewport)
+    const slideTransform = getSlideTransform(isEntering)
+
+    const baseStyle: Record<string, string> = { ...absoluteCenterStyle }
+
+    if (rendered.width > 0 && rendered.height > 0) {
+      baseStyle.width = `${Math.round(rendered.width)}px`
+      baseStyle.height = `${Math.round(rendered.height)}px`
+      baseStyle.maxWidth = 'none'
+      baseStyle.maxHeight = 'none'
+    }
+
+    const panTransform = isPictureMode
+      ? `translate(${picturePan.x}px, ${picturePan.y}px)`
+      : undefined
+
+    return {
+      ...baseStyle,
+      transform: panTransform ? `${panTransform} ${slideTransform}` : slideTransform,
+    }
+  }
+
+  // During transitions, use the base class (no fit-mode sizing) since we set
+  // explicit per-image pixel dimensions above.
+  const transitionImageClassName = `viewer-image${isPictureMode ? ' viewer-image-picture-mode' : ''}`
 
   return (
     <>
@@ -221,20 +314,13 @@ export default function Viewer({
         aria-live="polite"
       >
         <div className={viewerCanvasClassName}>
-          {isSlideshowPlaying && slideshowTransition !== 'none' && prevImageUrl && prevImageUrl !== selectedImageUrl ? (
+          {isSlideshowPlaying && slideshowTransition !== 'none' && prevImageUrlRef.current && prevImageUrlRef.current !== selectedImageUrl ? (
             <>
-              <img
-                className={viewerClassName}
-                style={{ ...pictureModeImageStyle, ...transitionStyle, ...crossfadeStyle, ...slideStyle, position: 'absolute', top: 0, left: 0 }}
-                src={prevImageUrl}
-                alt={selectedImage.name}
-                draggable={false}
-                decoding="async"
-              />
+              {/* Incoming image underneath, always fully visible (the destination). */}
               <img
                 ref={viewerImageRef}
-                className={viewerClassName}
-                style={{ ...pictureModeImageStyle, ...transitionStyle, opacity: slideshowTransition === 'crossfade' ? 0 : 1, transform: slideshowTransition === 'slide' ? 'translateX(100%)' : 'translateX(0)', position: 'absolute', top: 0, left: 0 }}
+                className={transitionImageClassName}
+                style={{ ...getTransitionImageStyle(true), ...transitionStyle, opacity: 1 }}
                 src={selectedImageUrl}
                 alt={selectedImage.name}
                 draggable={false}
@@ -243,6 +329,15 @@ export default function Viewer({
                 onLoad={onImageLoad}
                 onError={onImageError}
                 onDragStart={(event) => event.preventDefault()}
+              />
+              {/* Outgoing image on top: fades out (crossfade) or slides out (slide). */}
+              <img
+                className={transitionImageClassName}
+                style={{ ...getTransitionImageStyle(false), ...transitionStyle, ...crossfadeStyle }}
+                src={prevImageUrlRef.current}
+                alt={selectedImage.name}
+                draggable={false}
+                decoding="async"
               />
             </>
           ) : (
