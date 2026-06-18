@@ -6,6 +6,7 @@ const api = {
   loadDirectory: (directoryPath, sortField, sortDirection) =>
     ipcRenderer.invoke('directory:load', directoryPath, sortField, sortDirection),
   directoryExists: (directoryPath) => ipcRenderer.invoke('directory:exists', directoryPath),
+  readTagIndex: (directoryPath) => ipcRenderer.invoke('tags:read-index', directoryPath),
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   toFileUrl: (filePath) => ipcRenderer.invoke('file:to-url', filePath),
