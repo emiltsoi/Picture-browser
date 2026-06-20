@@ -126,6 +126,19 @@ button {
   align-items: center;
 }
 
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toolbar-separator {
+  width: 1px;
+  height: 24px;
+  background-color: var(--color-border);
+  margin: 0 8px;
+}
+
 .toolbar-path-group {
   flex: 1;
   min-width: 200px;

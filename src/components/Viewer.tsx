@@ -1,6 +1,6 @@
 import type { FitMode, ImageItem, SlideshowTransition, TagIndex } from '../types'
 import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
 
@@ -122,7 +122,7 @@ export default function Viewer({
   const viewerImageStyle = fitMode === 'custom'
     ? { width: customPixelWidth, height: 'auto', maxWidth: 'none', maxHeight: 'none' }
     : undefined
-  const pictureModeImageStyle = (() => {
+  const pictureModeImageStyle = useMemo(() => {
     if (!isPictureMode) {
       return viewerImageStyle
     }
@@ -140,7 +140,7 @@ export default function Viewer({
       maxHeight: 'none',
       transform: `translate(${picturePan.x}px, ${picturePan.y}px)`,
     }
-  })()
+  }, [isPictureMode, viewerImageStyle, naturalImageSize, fitMode, customZoomPercent, picturePan])
 
   if (!selectedImage) {
     return (

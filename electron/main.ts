@@ -46,8 +46,24 @@ function createWindow() {
 }
 
 async function fileToThumbnailDataUrl(filePath: string, width: number, height: number) {
-  const thumbnail = await nativeImage.createThumbnailFromPath(filePath, { width, height })
-  return thumbnail.toDataURL()
+  try {
+    const stats = await fs.stat(filePath)
+    const cacheKey = getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size, width, height)
+
+    const cached = await getCachedThumbnail(cacheKey)
+    if (cached) {
+      return cached
+    }
+
+    const thumbnail = await nativeImage.createThumbnailFromPath(filePath, { width, height })
+    const dataUrl = thumbnail.toDataURL()
+    void cacheThumbnail(cacheKey, dataUrl)
+    return dataUrl
+  } catch (error) {
+    console.error('Failed to generate thumbnail:', error)
+    const thumbnail = await nativeImage.createThumbnailFromPath(filePath, { width, height })
+    return thumbnail.toDataURL()
+  }
 }
 
 function getThumbnailCacheDir() {
@@ -167,7 +183,7 @@ async function scanDirectory(directoryPath: string, sortField: SortField) {
 
   for (let i = 0; i < filePaths.length; i += batchSize) {
     const batch = filePaths.slice(i, i + batchSize)
-    const batchResults = await Promise.all(batch.map((file) => readImageItem(file, false)))
+    const batchResults = await Promise.all(batch.map((file) => readImageItem(file, true)))
     for (let j = 0; j < batchResults.length; j++) {
       imageItems[i + j] = batchResults[j]
     }

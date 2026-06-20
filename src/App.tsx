@@ -20,6 +20,7 @@ import { getSelectedImageIndex } from './utils/image'
 
 const THUMBNAIL_CONCURRENCY = 6
 const IMAGE_CACHE_MAX_SIZE = 20
+const THUMBNAIL_WINDOW_SIZE = 30
 
 class LRUCache<K, V> {
   private cache: Map<K, V>
@@ -101,6 +102,7 @@ export default function App() {
     initialZoom: 100,
   })
   const imageUrlCacheRef = useRef(new LRUCache<string, string>(IMAGE_CACHE_MAX_SIZE))
+  const renderedWidthRef = useRef<number>(0)
   const loadedThumbnailPathsRef = useRef<Set<string>>(new Set())
   const [directoryPath, setDirectoryPath] = useState('')
   const [images, setImages] = useState<ImageItem[]>([])
@@ -207,7 +209,7 @@ export default function App() {
       return customZoomPercent
     }
 
-    const renderedWidth = imageElement.getBoundingClientRect().width
+    const renderedWidth = renderedWidthRef.current > 0 ? renderedWidthRef.current : imageElement.getBoundingClientRect().width
     if (renderedWidth <= 0) {
       return customZoomPercent
     }
@@ -693,7 +695,7 @@ export default function App() {
 
     // Load thumbnails for the FILTERED list near the current selection so the
     // visible (filtered) thumbnails are prioritized instead of full-album ones.
-    const priorityImages = displayImages.slice(Math.max(0, displaySelectedIndex - 30), Math.min(displayImages.length, displaySelectedIndex + 31))
+    const priorityImages = displayImages.slice(Math.max(0, displaySelectedIndex - THUMBNAIL_WINDOW_SIZE), Math.min(displayImages.length, displaySelectedIndex + THUMBNAIL_WINDOW_SIZE + 1))
     const pendingImages = priorityImages.filter((item) => !loadedThumbnailPathsRef.current.has(item.path))
 
     if (pendingImages.length === 0) {
@@ -918,6 +920,7 @@ export default function App() {
             onPointerCancel={handleViewerPointerUp}
             onImageLoad={(event) => {
               setNaturalImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+              renderedWidthRef.current = event.currentTarget.getBoundingClientRect().width
               setIsImageLoading(false)
             }}
             onImageError={() => setIsImageLoading(false)}

@@ -101,80 +101,92 @@ export default function Toolbar({
           Open Picture
         </button>
       </div>
+      <div className="toolbar-separator" />
       <div className="toolbar-controls">
-        <label className="control-group">
-          <span>Sort</span>
-          <select value={sortField} onChange={(event) => onSortFieldChange(event.target.value as SortField)}>
-            {sortOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          className="toolbar-button toolbar-button-secondary"
-          onClick={() => onSortDirectionChange(sortDirection === 'asc' ? 'desc' : 'asc')}
-        >
-          {sortDirection === 'asc' ? 'Ascending' : 'Descending'}
-        </button>
-        <label className="control-group">
-          <span>Fit</span>
-          <select value={fitMode} onChange={(event) => onFitModeChange(event.target.value as FitMode)}>
-            {fitOptions.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="control-group">
-          <span>Thumbnails</span>
-          <select
-            value={`${thumbnailSize.width}x${thumbnailSize.height}`}
-            onChange={(event) => {
-              const [w, h] = event.target.value.split('x').map(Number)
-              onThumbnailSizeChange({ width: w, height: h })
-            }}
-          >
-            <option value="64x48">Small</option>
-            <option value="96x72">Medium</option>
-            <option value="128x96">Large</option>
-            <option value="192x144">Extra Large</option>
-          </select>
-        </label>
-        {fitMode === 'custom' ? (
-          <label className="control-group control-group-zoom">
-            <span>Zoom</span>
-            <input
-              className="zoom-input"
-              type="number"
-              min={MIN_CUSTOM_ZOOM}
-              max={MAX_CUSTOM_ZOOM}
-              step={ZOOM_STEP}
-              value={customZoomPercent}
-              onChange={(event) => onCustomZoomPercentChange(clampZoomPercent(Number(event.target.value) || 100))}
-            />
-            <span>%</span>
+        <div className="toolbar-group">
+          <label className="control-group">
+            <span>Sort</span>
+            <select value={sortField} onChange={(event) => onSortFieldChange(event.target.value as SortField)}>
+              {sortOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
           </label>
-        ) : null}
-        <button className="toolbar-button" onClick={onToggleFullscreen}>
-          {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-        </button>
-        <button className="toolbar-button toolbar-button-secondary" onClick={onTogglePictureMode} disabled={!hasSelectedImage}>
-          {isPictureMode ? 'Exit Picture Mode' : 'Picture Mode'}
-        </button>
-        {hasTagIndex && (
-          <button className="toolbar-button toolbar-button-secondary" onClick={onShowTagFilter}>
-            Tags
+          <button
+            className="toolbar-button toolbar-button-secondary"
+            onClick={() => onSortDirectionChange(sortDirection === 'asc' ? 'desc' : 'asc')}
+          >
+            {sortDirection === 'asc' ? 'Ascending' : 'Descending'}
           </button>
-        )}
-        <button className="toolbar-button toolbar-button-secondary" onClick={onShowSlideshowConfig}>
-          Slideshow
-        </button>
-        <button className="toolbar-button toolbar-button-secondary toolbar-help-button" onClick={onShowHelp} aria-label="Show help">
-          ?
-        </button>
+        </div>
+        <div className="toolbar-separator" />
+        <div className="toolbar-group">
+          <label className="control-group">
+            <span>Fit</span>
+            <select value={fitMode} onChange={(event) => onFitModeChange(event.target.value as FitMode)}>
+              {fitOptions.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="control-group">
+            <span>Thumbnails</span>
+            <select
+              value={`${thumbnailSize.width}x${thumbnailSize.height}`}
+              onChange={(event) => {
+                const [w, h] = event.target.value.split('x').map(Number)
+                onThumbnailSizeChange({ width: w, height: h })
+              }}
+            >
+              <option value="64x48">Small</option>
+              <option value="96x72">Medium</option>
+              <option value="128x96">Large</option>
+              <option value="192x144">Extra Large</option>
+            </select>
+          </label>
+          {fitMode === 'custom' ? (
+            <label className="control-group control-group-zoom">
+              <span>Zoom</span>
+              <input
+                className="zoom-input"
+                type="number"
+                min={MIN_CUSTOM_ZOOM}
+                max={MAX_CUSTOM_ZOOM}
+                step={ZOOM_STEP}
+                value={customZoomPercent}
+                onChange={(event) => onCustomZoomPercentChange(clampZoomPercent(Number(event.target.value) || 100))}
+              />
+              <span>%</span>
+            </label>
+          ) : null}
+        </div>
+        <div className="toolbar-separator" />
+        <div className="toolbar-group">
+          <button className="toolbar-button" onClick={onToggleFullscreen}>
+            {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+          </button>
+          <button className="toolbar-button toolbar-button-secondary" onClick={onTogglePictureMode} disabled={!hasSelectedImage}>
+            {isPictureMode ? 'Exit Picture Mode' : 'Picture Mode'}
+          </button>
+        </div>
+        <div className="toolbar-separator" />
+        <div className="toolbar-group">
+          {hasTagIndex && (
+            <button className="toolbar-button toolbar-button-secondary" onClick={onShowTagFilter}>
+              Tags
+            </button>
+          )}
+          <button className="toolbar-button toolbar-button-secondary" onClick={onShowSlideshowConfig}>
+            Slideshow
+          </button>
+          <button className="toolbar-button toolbar-button-secondary toolbar-help-button" onClick={onShowHelp} aria-label="Show help">
+            ?
+          </button>
+        </div>
       </div>
     </header>
   )
