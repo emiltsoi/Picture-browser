@@ -288,9 +288,21 @@ export default function Viewer({
             />
           )}
           {isImageLoading ? (
-            <div className="viewer-loading">
-              <div className="viewer-loading-spinner" />
-            </div>
+            <>
+              {naturalImageSize.width > 0 && naturalImageSize.height > 0 && (
+                <div
+                  className="skeleton-placeholder"
+                  style={{
+                    width: `${naturalImageSize.width}px`,
+                    height: `${naturalImageSize.height}px`,
+                  }}
+                  aria-hidden="true"
+                />
+              )}
+              <div className="viewer-loading">
+                <div className="viewer-loading-spinner" />
+              </div>
+            </>
           ) : null}
         </div>
       </div>
