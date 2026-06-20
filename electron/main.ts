@@ -183,7 +183,7 @@ async function scanDirectory(directoryPath: string, sortField: SortField) {
 
   for (let i = 0; i < filePaths.length; i += batchSize) {
     const batch = filePaths.slice(i, i + batchSize)
-    const batchResults = await Promise.all(batch.map((file) => readImageItem(file, true)))
+    const batchResults = await Promise.all(batch.map((file) => readImageItem(file, false)))
     for (let j = 0; j < batchResults.length; j++) {
       imageItems[i + j] = batchResults[j]
     }
