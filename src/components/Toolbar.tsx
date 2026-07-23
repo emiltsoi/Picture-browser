@@ -1,4 +1,10 @@
 import type { SortField, SortDirection, FitMode } from '../types'
+import {
+  MIN_CUSTOM_ZOOM,
+  MAX_CUSTOM_ZOOM,
+  ZOOM_STEP,
+  clampZoomPercent,
+} from '../utils/zoom'
 
 interface ToolbarProps {
   directoryPath: string
@@ -43,14 +49,6 @@ const fitOptions: Array<{ value: FitMode; label: string }> = [
   { value: 'fit-screen', label: 'Fit Screen' },
   { value: 'custom', label: 'Custom Size' },
 ]
-
-const MIN_CUSTOM_ZOOM = 10
-const MAX_CUSTOM_ZOOM = 800
-const ZOOM_STEP = 10
-
-function clampZoomPercent(value: number) {
-  return Math.max(MIN_CUSTOM_ZOOM, Math.min(MAX_CUSTOM_ZOOM, Math.round(value)))
-}
 
 export default function Toolbar({
   directoryPath,

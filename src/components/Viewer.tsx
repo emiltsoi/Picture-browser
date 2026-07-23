@@ -1,6 +1,8 @@
 import type { FitMode, ImageItem, SlideshowTransition, TagIndex } from '../types'
 import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { useState, useEffect, useRef } from 'react'
+import { formatFileSize, formatResolution, formatDate } from '../utils/format'
+import { getRenderedImageSize } from '../utils/zoom'
 
 interface ViewerProps {
   selectedImage: ImageItem | null
@@ -27,38 +29,6 @@ interface ViewerProps {
   tagIndex?: TagIndex | null
 }
 
-const MIN_CUSTOM_ZOOM = 10
-const MAX_CUSTOM_ZOOM = 800
-
-function formatFileSize(value: number) {
-  if (value < 1024) {
-    return `${value} B`
-  }
-
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let size = value / 1024
-  let index = 0
-
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024
-    index += 1
-  }
-
-  return `${size.toFixed(size >= 100 ? 0 : 1)} ${units[index]}`
-}
-
-function formatDate(value: number) {
-  return new Date(value).toLocaleString()
-}
-
-function formatResolution(item: ImageItem) {
-  if (!item.width || !item.height) {
-    return 'Unknown'
-  }
-
-  return `${item.width} × ${item.height}`
-}
-
 function getViewerClassName(fitMode: FitMode) {
   switch (fitMode) {
     case 'actual':
@@ -71,44 +41,6 @@ function getViewerClassName(fitMode: FitMode) {
       return 'viewer-image viewer-image-custom'
     default:
       return 'viewer-image viewer-image-fit-screen'
-  }
-}
-
-function getRenderedImageSize(
-  naturalImageSize: { width: number; height: number },
-  fitMode: FitMode,
-  customZoomPercent: number,
-  viewport?: { width: number; height: number },
-) {
-  const natW = naturalImageSize.width
-  const natH = naturalImageSize.height
-
-  if (natW <= 0 || natH <= 0) {
-    return { width: 0, height: 0 }
-  }
-
-  // Use the actual viewer area (the stage) so transition images match the size
-  // the image is normally displayed at, instead of the full window.
-  const vpW = viewport?.width ?? window.innerWidth
-  const vpH = viewport?.height ?? window.innerHeight
-
-  switch (fitMode) {
-    case 'fit-screen': {
-      const scale = Math.min(vpW / natW, vpH / natH)
-      return { width: natW * scale, height: natH * scale }
-    }
-    case 'fit-width':
-      return { width: vpW, height: natH * (vpW / natW) }
-    case 'fit-height':
-      return { width: natW * (vpH / natH), height: vpH }
-    case 'actual':
-      return { width: natW, height: natH }
-    case 'custom': {
-      const scale = customZoomPercent / 100
-      return { width: natW * scale, height: natH * scale }
-    }
-    default:
-      return { width: natW, height: natH }
   }
 }
 

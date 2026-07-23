@@ -5,6 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { imageSize } from 'image-size'
 import crypto from 'node:crypto'
 import type { SortField, SortDirection, ImageItem, TagIndex } from './types.js'
+import { compareValues, sortImages, getMimeType } from './utils.js'
 
 const supportedExtensions = new Set([
   '.jpg',
@@ -42,59 +43,6 @@ function createWindow() {
   } else {
     void mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'))
   }
-}
-
-function compareValues(a: ImageItem, b: ImageItem, field: SortField) {
-  if (field === 'name') {
-    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-  }
-
-  if (field === 'size') {
-    return a.size - b.size
-  }
-
-  if (field === 'modified') {
-    return a.modifiedTime - b.modifiedTime
-  }
-
-  const left = a.resolution ?? Number.NEGATIVE_INFINITY
-  const right = b.resolution ?? Number.NEGATIVE_INFINITY
-  return left - right
-}
-
-function sortImages(images: ImageItem[], field: SortField, direction: SortDirection) {
-  const sorted = [...images].sort((a, b) => compareValues(a, b, field))
-  return direction === 'asc' ? sorted : sorted.reverse()
-}
-
-function getMimeType(extension: string) {
-  switch (extension) {
-    case '.jpg':
-    case '.jpeg':
-      return 'image/jpeg'
-    case '.png':
-      return 'image/png'
-    case '.gif':
-      return 'image/gif'
-    case '.webp':
-      return 'image/webp'
-    case '.bmp':
-      return 'image/bmp'
-    case '.svg':
-      return 'image/svg+xml'
-    case '.tif':
-    case '.tiff':
-      return 'image/tiff'
-    default:
-      return 'application/octet-stream'
-  }
-}
-
-async function fileToDataUrl(filePath: string) {
-  const extension = path.extname(filePath).toLowerCase()
-  const mimeType = getMimeType(extension)
-  const fileBuffer = await fs.readFile(filePath)
-  return `data:${mimeType};base64,${fileBuffer.toString('base64')}`
 }
 
 async function fileToThumbnailDataUrl(filePath: string, width: number, height: number) {
@@ -136,6 +84,25 @@ async function cacheThumbnail(cacheKey: string, dataUrl: string): Promise<void> 
     await fs.writeFile(cachePath, buffer)
   } catch (error) {
     console.error('Failed to cache thumbnail:', error)
+  }
+}
+
+async function cleanupThumbnailCache(maxAgeDays = 30): Promise<void> {
+  try {
+    const cacheDir = getThumbnailCacheDir()
+    const entries = await fs.readdir(cacheDir)
+    const now = Date.now()
+    const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000
+
+    for (const entry of entries) {
+      const entryPath = path.join(cacheDir, entry)
+      const stats = await fs.stat(entryPath)
+      if (now - stats.mtimeMs > maxAgeMs) {
+        await fs.unlink(entryPath)
+      }
+    }
+  } catch {
+    // Cache directory may not exist yet; ignore errors
   }
 }
 
@@ -262,6 +229,8 @@ initialFilePath = (() => {
 })()
 
 app.whenReady().then(() => {
+  void cleanupThumbnailCache()
+
   if (pendingOpenFilePath) {
     initialFilePath = pendingOpenFilePath
     pendingOpenFilePath = null
@@ -331,10 +300,6 @@ app.whenReady().then(() => {
     return pathToFileURL(filePath).href
   })
 
-  ipcMain.handle('file:to-data-url', async (_event, filePath: string) => {
-    return fileToDataUrl(filePath)
-  })
-
   ipcMain.handle('file:to-thumbnail-data-url', async (_event, filePath: string, width: number, height: number) => {
     try {
       const stats = await fs.stat(filePath)
@@ -367,21 +332,6 @@ app.whenReady().then(() => {
       console.error('Failed to read tags index:', error)
       return null
     }
-  })
-
-  ipcMain.handle('directory:load-dimensions', async (_event, filePaths: string[]) => {
-    const results = await Promise.all(
-      filePaths.map(async (filePath) => {
-        const { width, height } = getImageDimensions(filePath)
-        return {
-          path: filePath,
-          width,
-          height,
-          resolution: width && height ? width * height : null,
-        }
-      })
-    )
-    return results
   })
 
   createWindow()

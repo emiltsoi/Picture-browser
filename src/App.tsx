@@ -8,10 +8,16 @@ import HelpDialog from './components/HelpDialog'
 import SlideshowConfigDialog from './components/SlideshowConfig'
 import { TagFilter, type TagFilterMode } from './components/TagFilter'
 import { useSlideshow } from './hooks/useSlideshow'
+import {
+  MIN_CUSTOM_ZOOM,
+  MAX_CUSTOM_ZOOM,
+  ZOOM_STEP,
+  clampZoomPercent,
+  getRenderedImageSize,
+  getClampedPicturePan,
+} from './utils/zoom'
+import { getSelectedImageIndex } from './utils/image'
 
-const MIN_CUSTOM_ZOOM = 10
-const MAX_CUSTOM_ZOOM = 800
-const ZOOM_STEP = 10
 const THUMBNAIL_CONCURRENCY = 6
 const IMAGE_CACHE_MAX_SIZE = 20
 
@@ -169,57 +175,17 @@ export default function App() {
   }, [images, tagIndex, selectedTags, tagFilterMode])
 
   const displayImages = filteredImages
-  const displaySelectedIndex = filteredImages.findIndex((img) => img.path === selectedImage?.path) ?? 0
+  const displaySelectedIndex = useMemo(
+    () => filteredImages.findIndex((img) => img.path === selectedImage?.path) ?? 0,
+    [filteredImages, selectedImage],
+  )
 
-  function clampZoomPercent(value: number) {
-    return Math.max(MIN_CUSTOM_ZOOM, Math.min(MAX_CUSTOM_ZOOM, Math.round(value)))
-  }
-
-  function getRenderedImageSize() {
-    const natW = naturalImageSize.width
-    const natH = naturalImageSize.height
-
-    if (natW <= 0 || natH <= 0) {
-      return { width: 0, height: 0 }
-    }
-
-    const vpW = window.innerWidth
-    const vpH = window.innerHeight
-
-    switch (fitMode) {
-      case 'fit-screen': {
-        const scale = Math.min(vpW / natW, vpH / natH)
-        return { width: natW * scale, height: natH * scale }
-      }
-      case 'fit-width':
-        return { width: vpW, height: natH * (vpW / natW) }
-      case 'fit-height':
-        return { width: natW * (vpH / natH), height: vpH }
-      case 'actual':
-        return { width: natW, height: natH }
-      case 'custom': {
-        const scale = customZoomPercent / 100
-        return { width: natW * scale, height: natH * scale }
-      }
-      default:
-        return { width: natW, height: natH }
-    }
-  }
-
-  function getClampedPicturePan(nextPanX: number, nextPanY: number) {
-    const rendered = getRenderedImageSize()
-    const vpW = window.innerWidth
-    const vpH = window.innerHeight
-
-    const overflowX = Math.max(0, rendered.width - vpW)
-    const overflowY = Math.max(0, rendered.height - vpH)
-    const maxPanX = overflowX / 2
-    const maxPanY = overflowY / 2
-
-    return {
-      x: Math.max(-maxPanX, Math.min(maxPanX, nextPanX)),
-      y: Math.max(-maxPanY, Math.min(maxPanY, nextPanY)),
-    }
+  function getCurrentClampedPicturePan(nextPanX: number, nextPanY: number) {
+    return getClampedPicturePan(
+      { x: nextPanX, y: nextPanY },
+      getRenderedImageSize(naturalImageSize, fitMode, customZoomPercent),
+      { width: window.innerWidth, height: window.innerHeight },
+    )
   }
 
   function getCurrentDisplayZoomPercent() {
@@ -230,7 +196,7 @@ export default function App() {
     }
 
     if (isPictureMode) {
-      const rendered = getRenderedImageSize()
+      const rendered = getRenderedImageSize(naturalImageSize, fitMode, customZoomPercent)
       return rendered.width > 0 ? clampZoomPercent((rendered.width / natW) * 100) : customZoomPercent
     }
 
@@ -260,11 +226,6 @@ export default function App() {
 
     setFitMode(nextFitMode)
     setPicturePan({ x: 0, y: 0 })
-  }
-
-  function getSelectedImageIndex(items: ImageItem[], filePath: string) {
-    const index = items.findIndex((item) => item.path === filePath)
-    return index >= 0 ? index : 0
   }
 
   function goToPreviousImage() {
@@ -307,6 +268,7 @@ export default function App() {
       return images.findIndex((img) => img.path === displayImages[prevIdx]?.path)
     }),
     onShuffleIndex: (index) => setSelectedIndex(images.findIndex((img) => img.path === displayImages[index]?.path)),
+    onStop: () => setIsSlideshowPlaying(false),
   })
 
   useEffect(() => {
@@ -452,7 +414,7 @@ export default function App() {
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [images.length, isHelpOpen, isPictureMode])
+  }, [images.length, displayImages, isHelpOpen, isPictureMode])
 
   useEffect(() => {
     const onMouseMove = (event: MouseEvent) => {
@@ -467,7 +429,7 @@ export default function App() {
       const deltaY = event.clientY - dragState.startY
 
       if (isPictureMode) {
-        setPicturePan(getClampedPicturePan(dragState.panX + deltaX, dragState.panY + deltaY))
+        setPicturePan(getCurrentClampedPicturePan(dragState.panX + deltaX, dragState.panY + deltaY))
         return
       }
 
@@ -705,7 +667,7 @@ export default function App() {
       stage.scrollTop = 0
     }
 
-    setPicturePan((current) => getClampedPicturePan(current.x, current.y))
+    setPicturePan((current) => getCurrentClampedPicturePan(current.x, current.y))
   }, [isPictureMode, selectedImageUrl, fitMode, customZoomPercent, naturalImageSize.width, naturalImageSize.height])
 
   useEffect(() => {

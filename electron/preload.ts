@@ -12,12 +12,9 @@ const api = {
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen') as Promise<boolean>,
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen') as Promise<boolean>,
   toFileUrl: (filePath: string) => ipcRenderer.invoke('file:to-url', filePath) as Promise<string>,
-  toDataUrl: (filePath: string) => ipcRenderer.invoke('file:to-data-url', filePath) as Promise<string>,
   toThumbnailDataUrl: (filePath: string, width: number, height: number) =>
     ipcRenderer.invoke('file:to-thumbnail-data-url', filePath, width, height) as Promise<string>,
   getInitialFilePath: () => ipcRenderer.invoke('file:get-initial-path') as Promise<string | null>,
-  loadDimensions: (filePaths: string[]) =>
-    ipcRenderer.invoke('directory:load-dimensions', filePaths) as Promise<Array<{ path: string; width: number | null; height: number | null; resolution: number | null }>>,
   readTagIndex: (directoryPath: string) => ipcRenderer.invoke('tags:read-index', directoryPath) as Promise<TagIndex | null>,
   onFileOpenedFromAssociation: (callback: (filePath: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, filePath: string) => callback(filePath)

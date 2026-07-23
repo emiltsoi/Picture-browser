@@ -10,7 +10,6 @@ const api = {
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen'),
   toFileUrl: (filePath) => ipcRenderer.invoke('file:to-url', filePath),
-  toDataUrl: (filePath) => ipcRenderer.invoke('file:to-data-url', filePath),
   toThumbnailDataUrl: (filePath, width, height) => ipcRenderer.invoke('file:to-thumbnail-data-url', filePath, width, height),
   getInitialFilePath: () => ipcRenderer.invoke('file:get-initial-path'),
   onFileOpenedFromAssociation: (callback) => {
