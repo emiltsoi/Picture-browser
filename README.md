@@ -1,6 +1,6 @@
 # Picture Browser
 
-![Version](https://img.shields.io/badge/version-1.0.1-blue)
+![Version](https://img.shields.io/badge/version-1.3.0-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 Picture Browser is a desktop image viewer built with Electron, React, TypeScript, and Vite. It is designed for fast local browsing, Windows network shares, thumbnail navigation, fullscreen viewing, and precise zoom/pan control.
@@ -19,6 +19,9 @@ Picture Browser is a desktop image viewer built with Electron, React, TypeScript
 - Mouse drag panning for oversized images
 - Clamped picture-mode panning so the image stops at its edges
 - Keyboard navigation for quick browsing
+- Slideshow mode with configurable interval, play order (forward/reverse/shuffle), and transitions (crossfade/slide)
+- Tag filtering with AND/OR matching for folders with a tag index
+- On-disk thumbnail cache for fast repeat browsing
 - Dark UI optimized for image viewing
 - Windows x64 installer build support through electron-builder
 
@@ -103,6 +106,7 @@ The installer is unsigned unless a signing certificate is configured for electro
 | End | Last image |
 | F | Toggle fullscreen |
 | P | Toggle picture mode |
+| Space | Start / stop slideshow |
 | Esc | Exit picture mode or close help |
 | 1 | Actual size |
 | 2 | Fit width |
@@ -117,6 +121,7 @@ The installer is unsigned unless a signing certificate is configured for electro
 ```text
 electron/              Electron main process and preload bridge
 src/                   React renderer source
+tests/                 Vitest unit and component tests
 dist/                  Generated renderer build output
 dist-electron/         Generated Electron build output
 release/               Generated installer/package output
@@ -132,8 +137,14 @@ Generated folders such as `node_modules`, `dist`, `dist-electron`, and `release`
 | `npm run build` | Build renderer and Electron main process |
 | `npm run build:renderer` | Build the Vite renderer |
 | `npm run build:electron` | Compile Electron TypeScript |
+| `npm run typecheck` | Type-check renderer and Electron TypeScript |
+| `npm run lint` | Run eslint |
+| `npm run test` | Run the vitest suite in watch mode |
+| `npm run test:run` | Run the vitest suite once |
 | `npm run preview` | Preview the Vite renderer build |
 | `npm run dist:win` | Build the Windows x64 installer |
+| `npm run dist:mac` | Build the macOS dmg (requires macOS) |
+| `npm run dist:linux` | Build the Linux AppImage/deb (requires Linux) |
 
 ## GitHub Releases
 
@@ -149,7 +160,7 @@ This project uses GitHub Releases for distribution. Each release includes:
 2. Update `CHANGELOG.md` with changes since last release
 3. Commit changes: `git add -A && git commit -m "Release v{version}"`
 4. Create and push tag: `git tag v{version} && git push origin v{version}`
-5. GitHub Actions will automatically build and attach installers to the release
+5. Build the installer manually (see below), create a GitHub Release for the tag, and attach the installer
 
 ### Manual Release Build
 

@@ -5,6 +5,61 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-23
+
+### Added
+- Skeleton loading placeholder in the main viewer while images load
+- On-disk thumbnail cache integrated into thumbnail generation for much faster repeat browsing
+- Comprehensive vitest + Testing Library suite (167 tests) covering hooks, utilities, Electron scanning, and thumbnail caching
+- eslint flat config with `lint` and `typecheck` npm scripts
+
+### Fixed
+- Resolution information now populates progressively in background batches, fixing the missing resolution data without the directory-scan performance regression on image-heavy albums
+- Reduced unnecessary re-renders via memoized thumbnail items and computed viewer styles
+
+### Changed
+- Major internal refactor: renderer logic extracted from the monolithic `App.tsx` into focused hooks (`useDirectory`, `useImageLoader`, `useImageNavigation`, `useViewerTransform`)
+- Electron main process split into `scan`, `thumbnail-cache`, and `file-types` modules; preload consolidated into a single `preload.cts`
+- Toolbar controls grouped with visual separators
+
+## [1.2.1] - 2026-07-23
+
+### Fixed
+- Keyboard shortcuts going stale after tag filtering
+- Slideshow `stopAtEnd` behavior
+
+### Changed
+- Deduplicated shared utilities (format, zoom, image, mime) across main and renderer processes
+- Extracted `useFocusTrap` hook and applied it to dialogs
+- Removed dead code and unused IPC APIs (`toDataUrl`, `loadDimensions`)
+- Thumbnail disk cache now cleans up entries older than 30 days
+
+## [1.2.0] - 2026-06-19
+
+### Fixed
+- Tag filter navigation now uses the filtered image list instead of the full album
+- Tag filter performance by preloading thumbnails of filtered-list neighbors
+- Help dialog now correctly shows Space as the slideshow toggle key
+- Slideshow transitions: image distortion during transitions, animation jumping, crossfade black flicker, and zoom sizing now use actual viewer dimensions
+- Directory now reloads when the sort field or direction changes
+
+## [1.1.0] - 2026-06-19
+
+### Added
+- Slideshow mode with configurable interval, play order (forward/reverse/shuffle), transitions (none/crossfade/slide), loop, and stop-at-end options
+- Tag filtering with AND/OR matching, backed by a per-folder tag index
+- Design tokens and refreshed CSS
+
+### Fixed
+- Stale image dimensions when switching between images
+- Thumbnail sidebar scrollbar accuracy
+
+### Changed
+- Refactored monolithic `App.tsx` into extracted components and custom hooks, with accessibility improvements
+- Performance: batch directory scanning to avoid I/O overwhelm
+- Performance: `file://` URLs instead of base64 for WebP images
+- Performance: image URL caching
+
 ## [1.0.2] - 2026-05-21
 
 ### Fixed
