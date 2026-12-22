@@ -59,3 +59,34 @@ export function getClampedPicturePan(
     y: Math.max(-maxPanY, Math.min(maxPanY, picturePan.y)),
   }
 }
+
+export function getDisplayZoomPercent(
+  naturalImageSize: { width: number; height: number },
+  fitMode: FitMode,
+  customZoomPercent: number,
+  isPictureMode: boolean,
+  baseWidth: number,
+  renderedWidth: number,
+): number {
+  const natW = naturalImageSize.width
+
+  if (natW <= 0) {
+    return customZoomPercent
+  }
+
+  if (isPictureMode) {
+    const rendered = getRenderedImageSize(naturalImageSize, fitMode, customZoomPercent)
+    return rendered.width > 0 ? clampZoomPercent((rendered.width / natW) * 100) : customZoomPercent
+  }
+
+  if (baseWidth <= 0) {
+    return customZoomPercent
+  }
+
+  const actualRenderedWidth = renderedWidth > 0 ? renderedWidth : baseWidth
+  if (actualRenderedWidth <= 0) {
+    return customZoomPercent
+  }
+
+  return clampZoomPercent((actualRenderedWidth / baseWidth) * 100)
+}

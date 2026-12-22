@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ImageItem } from '../types'
+import { getImageFileUrl } from '../utils/urls'
+
+const PRELOAD_RANGE = 2
+
+interface UseImageLoaderOptions {
+  selectedImage: ImageItem | null
+  filteredImages: ImageItem[]
+  displaySelectedIndex: number
+  renderedWidthRef: React.MutableRefObject<number>
+}
+
+export function useImageLoader({
+  selectedImage,
+  filteredImages,
+  displaySelectedIndex,
+  renderedWidthRef,
+}: UseImageLoaderOptions) {
+  const [naturalImageSize, setNaturalImageSize] = useState({ width: 0, height: 0 })
+  const [isImageLoading, setIsImageLoading] = useState(false)
+  const preloadedPathsRef = useRef<Set<string>>(new Set())
+
+  // The pbimg:// protocol streams the file in the main process, so the URL is
+  // derived synchronously — no async resolve step or JS-side URL cache.
+  const selectedImageUrl = selectedImage ? getImageFileUrl(selectedImage.path) : ''
+
+  // Keyed on path, not object identity — background dimension fills replace
+  // item objects in place, and re-setting isImageLoading for an unchanged src
+  // would leave the spinner up forever (no load event fires twice).
+  const selectedPath = selectedImage?.path ?? null
+  useEffect(() => {
+    setNaturalImageSize({ width: 0, height: 0 })
+    setIsImageLoading(selectedPath !== null)
+  }, [selectedPath])
+
+  // Preload ±PRELOAD_RANGE neighbors within the filtered list so navigation
+  // after tag filtering hits Chromium's image cache instead of reading disk.
+  useEffect(() => {
+    for (let i = 1; i <= PRELOAD_RANGE; i++) {
+      for (const index of [displaySelectedIndex + i, displaySelectedIndex - i]) {
+        const image = filteredImages[index]
+        if (!image || preloadedPathsRef.current.has(image.path)) {
+          continue
+        }
+        preloadedPathsRef.current.add(image.path)
+        const img = new Image()
+        img.src = getImageFileUrl(image.path)
+        void img.decode().catch(() => {})
+      }
+    }
+  }, [filteredImages, displaySelectedIndex])
+
+  const onImageLoad = useCallback((event: React.SyntheticEvent<HTMLImageElement>) => {
+    setNaturalImageSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+    renderedWidthRef.current = event.currentTarget.getBoundingClientRect().width
+    setIsImageLoading(false)
+  }, [renderedWidthRef])
+
+  const onImageError = useCallback(() => {
+    setIsImageLoading(false)
+  }, [])
+
+  return { selectedImageUrl, naturalImageSize, isImageLoading, onImageLoad, onImageError }
+}

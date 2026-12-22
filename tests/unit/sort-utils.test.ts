@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { compareValues, sortImages } from '../../electron/utils.js'
-import type { ImageItem } from '../../electron/types.js'
+import { compareValues, sortImages } from '../../src/utils/sort'
+import type { ImageItem } from '../../src/types'
 
 function makeImage(overrides: Partial<ImageItem> = {}): ImageItem {
   return {

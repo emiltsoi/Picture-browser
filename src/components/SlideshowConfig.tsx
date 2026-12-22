@@ -1,5 +1,5 @@
 import type { SlideshowConfig, SlideshowOrder, SlideshowTransition } from '../types'
-import { useFocusTrap } from '../hooks/useFocusTrap'
+import Modal from './Modal'
 
 interface SlideshowConfigProps {
   config: SlideshowConfig
@@ -9,8 +9,6 @@ interface SlideshowConfigProps {
 }
 
 export default function SlideshowConfig({ config, onConfigChange, isOpen, onClose }: SlideshowConfigProps) {
-  const dialogRef = useFocusTrap(isOpen, onClose)
-
   if (!isOpen) {
     return null
   }
@@ -40,15 +38,8 @@ export default function SlideshowConfig({ config, onConfigChange, isOpen, onClos
   }
 
   return (
-    <div className="help-overlay" onClick={onClose}>
-      <div className="help-dialog" ref={dialogRef} onClick={(event) => event.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="slideshow-title">
-        <div className="help-dialog-header">
-          <h2 id="slideshow-title">Slideshow Settings</h2>
-          <button className="toolbar-button toolbar-button-secondary" onClick={onClose}>
-            Close
-          </button>
-        </div>
-        <div className="slideshow-config">
+    <Modal title="Slideshow Settings" onClose={onClose}>
+      <div className="slideshow-config">
           <label className="control-group">
             <span>Interval (seconds)</span>
             <input
@@ -95,8 +86,7 @@ export default function SlideshowConfig({ config, onConfigChange, isOpen, onClos
             <input type="checkbox" checked={config.stopAtEnd} onChange={handleStopAtEndToggle} />
             <span>Stop at End</span>
           </label>
-        </div>
       </div>
-    </div>
+    </Modal>
   )
 }

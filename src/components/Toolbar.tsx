@@ -12,6 +12,7 @@ interface ToolbarProps {
   onOpen: () => void
   onBrowse: () => void
   onOpenPicture: () => void
+  onRefresh: () => void
   sortField: SortField
   onSortFieldChange: (field: SortField) => void
   sortDirection: SortDirection
@@ -56,6 +57,7 @@ export default function Toolbar({
   onOpen,
   onBrowse,
   onOpenPicture,
+  onRefresh,
   sortField,
   onSortFieldChange,
   sortDirection,
@@ -99,6 +101,14 @@ export default function Toolbar({
         </button>
         <button className="toolbar-button toolbar-button-secondary" onClick={onOpenPicture} disabled={isLoading}>
           Open Picture
+        </button>
+        <button
+          className="toolbar-button toolbar-button-secondary"
+          onClick={onRefresh}
+          disabled={isLoading || !directoryPath.trim()}
+          title="Rescan the current folder"
+        >
+          Refresh
         </button>
       </div>
       <div className="toolbar-separator" />

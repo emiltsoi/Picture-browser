@@ -1,0 +1,141 @@
+import { describe, it, expect, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import Viewer from '../../src/components/Viewer'
+import type { FitMode, SlideshowTransition } from '../../src/types'
+
+// Mock the format utilities
+vi.mock('../../src/utils/format', () => ({
+  formatFileSize: vi.fn(() => '1 MB'),
+  formatResolution: vi.fn(() => '1920x1080'),
+  formatDate: vi.fn(() => '2024-01-01'),
+}))
+
+describe('Viewer Component', () => {
+  const mockImage = {
+    path: '/test/image.jpg',
+    name: 'test-image.jpg',
+    size: 1024000,
+    modifiedTime: 1704067200000,
+    width: 1920,
+    height: 1080,
+    resolution: 2073600,
+    mimeType: 'image/jpeg',
+    isAnimated: false,
+  }
+
+  const defaultProps = {
+    selectedImage: mockImage,
+    selectedImageUrl: 'file:///test/image.jpg',
+    fitMode: 'fit-screen' as FitMode,
+    customZoomPercent: 100,
+    isPictureMode: false,
+    picturePan: { x: 0, y: 0 },
+    naturalImageSize: { width: 1920, height: 1080 },
+    isImageLoading: false,
+    isSlideshowPlaying: false,
+    slideshowTransition: 'none' as SlideshowTransition,
+    slideshowTransitionMs: 400,
+    onMouseDown: vi.fn(),
+    onPointerDown: vi.fn(),
+    onPointerMove: vi.fn(),
+    onPointerUp: vi.fn(),
+    onPointerCancel: vi.fn(),
+    onImageLoad: vi.fn(),
+    onImageError: vi.fn(),
+    viewerStageRef: { current: document.createElement('div') },
+    viewerImageRef: { current: null },
+    tagIndex: null,
+  }
+
+  it('renders skeleton placeholder when image is loading with valid size', () => {
+    const mockStage = document.createElement('div')
+    Object.defineProperty(mockStage, 'clientWidth', { value: 1280, configurable: true })
+    Object.defineProperty(mockStage, 'clientHeight', { value: 720, configurable: true })
+    
+    const props = {
+      ...defaultProps,
+      isImageLoading: true,
+      naturalImageSize: { width: 1920, height: 1080 }, // Has valid size from previous image
+      viewerStageRef: { current: mockStage },
+    }
+    
+    const { container } = render(<Viewer {...props} />)
+    
+    const skeleton = container.querySelector('.skeleton-placeholder')
+    expect(skeleton).toBeInTheDocument()
+  })
+
+  it('does not render skeleton placeholder when image is loading without valid size', () => {
+    const props = {
+      ...defaultProps,
+      isImageLoading: true,
+      naturalImageSize: { width: 0, height: 0 }, // No valid size yet
+    }
+    
+    render(<Viewer {...props} />)
+    
+    const skeleton = document.querySelector('.skeleton-placeholder')
+    expect(skeleton).not.toBeInTheDocument()
+  })
+
+  it('renders loading spinner when image is loading', () => {
+    const props = {
+      ...defaultProps,
+      isImageLoading: true,
+    }
+    
+    render(<Viewer {...props} />)
+    
+    const spinner = document.querySelector('.viewer-loading-spinner')
+    expect(spinner).toBeInTheDocument()
+  })
+
+  it('does not render loading spinner when image is not loading', () => {
+    render(<Viewer {...defaultProps} />)
+    
+    const spinner = document.querySelector('.viewer-loading-spinner')
+    expect(spinner).not.toBeInTheDocument()
+  })
+
+  it('renders empty state when no image is selected', () => {
+    const props = {
+      ...defaultProps,
+      selectedImage: null,
+      selectedImageUrl: '',
+    }
+    
+    render(<Viewer {...props} />)
+    
+    expect(screen.getByText('Picture Browser')).toBeInTheDocument()
+    expect(screen.getByText('Open a local folder or network share to browse images.')).toBeInTheDocument()
+  })
+
+  it('maintains stable style identity when unrelated state changes', () => {
+    const { rerender } = render(<Viewer {...defaultProps} />)
+    
+    // Get the initial style reference (we can't directly test object identity in DOM,
+    // but we can test that re-rendering with unrelated changes doesn't break the component)
+    const initialImage = screen.getByAltText('test-image.jpg')
+    expect(initialImage).toBeInTheDocument()
+    
+    // Re-render with unrelated prop change (picturePan)
+    const propsWithPan = {
+      ...defaultProps,
+      picturePan: { x: 10, y: 10 },
+    }
+    rerender(<Viewer {...propsWithPan} />)
+    
+    const imageAfterPanChange = screen.getByAltText('test-image.jpg')
+    expect(imageAfterPanChange).toBeInTheDocument()
+    
+    // Re-render with another unrelated change (isPictureMode)
+    const propsWithPictureMode = {
+      ...defaultProps,
+      isPictureMode: true,
+    }
+    rerender(<Viewer {...propsWithPictureMode} />)
+    
+    const imageAfterModeChange = screen.getByAltText('test-image.jpg')
+    expect(imageAfterModeChange).toBeInTheDocument()
+  })
+})

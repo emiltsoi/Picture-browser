@@ -1,12 +1,18 @@
 import type { ImageItem, TagIndex } from '../types'
-import { memo } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { formatFileSize, formatResolution } from '../utils/format'
+import { getThumbnailUrl } from '../utils/urls'
+
+// Card height is pinned in CSS to the thumbnail height plus 8px padding top
+// and bottom and 1px borders; the list adds --spacing-sm between rows.
+const CARD_VERTICAL_EXTRA = 18
+const ROW_GAP = 8
+const OVERSCAN_ROWS = 8
 
 interface SidebarProps {
   images: ImageItem[]
   selectedIndex: number
   onImageSelect: (index: number) => void
-  thumbnailUrls: Record<string, string>
   thumbnailSize: { width: number; height: number }
   statusText: string
   isLoading: boolean
@@ -19,7 +25,6 @@ interface ThumbnailItemProps {
   index: number
   isSelected: boolean
   thumbnailUrl: string
-  thumbnailSize: { width: number; height: number }
   onSelect: (index: number) => void
   tagIndex?: TagIndex | null
 }
@@ -29,7 +34,6 @@ const ThumbnailItem = memo(function ThumbnailItem({
   index,
   isSelected,
   thumbnailUrl,
-  thumbnailSize,
   onSelect,
   tagIndex,
 }: ThumbnailItemProps) {
@@ -70,16 +74,66 @@ export default function Sidebar({
   images,
   selectedIndex,
   onImageSelect,
-  thumbnailUrls,
   thumbnailSize,
   statusText,
   isLoading,
   isHidden,
   tagIndex,
 }: SidebarProps) {
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(0)
+
+  const rowHeight = thumbnailSize.height + CARD_VERTICAL_EXTRA
+  const rowStep = rowHeight + ROW_GAP
+
+  useEffect(() => {
+    const list = listRef.current
+    if (!list) return
+    const update = () => {
+      setViewportHeight(list.clientHeight)
+      setScrollTop(list.scrollTop)
+    }
+    const onScroll = () => setScrollTop(list.scrollTop)
+    update()
+    list.addEventListener('scroll', onScroll, { passive: true })
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null
+    observer?.observe(list)
+    return () => {
+      list.removeEventListener('scroll', onScroll)
+      observer?.disconnect()
+    }
+  }, [isHidden, isLoading])
+
+  // Keep the selected thumbnail in view. The selected card may not be mounted
+  // when it's outside the virtualized window, so fall back to scrollTop math.
+  useEffect(() => {
+    const list = listRef.current
+    if (!list || selectedIndex < 0) return
+    const card = list.querySelector<HTMLElement>('.thumbnail-card-selected')
+    if (card) {
+      card.scrollIntoView({ block: 'center', inline: 'nearest' })
+      return
+    }
+    const itemTop = selectedIndex * rowStep
+    const itemBottom = itemTop + rowHeight
+    if (itemTop < scrollTop || itemBottom > scrollTop + viewportHeight) {
+      list.scrollTop = Math.max(0, itemTop - (viewportHeight - rowHeight) / 2)
+    }
+  }, [selectedIndex, rowStep, rowHeight, scrollTop, viewportHeight])
+
   if (isHidden) {
     return null
   }
+
+  const startIndex = Math.max(0, Math.floor(scrollTop / rowStep) - OVERSCAN_ROWS)
+  const endIndex = Math.min(images.length, Math.ceil((scrollTop + viewportHeight) / rowStep) + OVERSCAN_ROWS)
+  const visibleImages = images.slice(startIndex, endIndex)
+  // Spacer heights subtract one row gap because flex `gap` already inserts it
+  // between the spacer and its adjacent card.
+  const topSpacerHeight = startIndex > 0 ? startIndex * rowStep - ROW_GAP : 0
+  const bottomSpacerHeight =
+    endIndex < images.length ? (images.length - endIndex) * rowStep - ROW_GAP : 0
 
   return (
     <aside className="sidebar" role="complementary" aria-label="Image thumbnail list">
@@ -105,6 +159,7 @@ export default function Sidebar({
         </div>
       ) : null}
       <div
+        ref={listRef}
         className="thumbnail-list"
         style={{
           '--thumbnail-width': `${thumbnailSize.width}px`,
@@ -113,18 +168,19 @@ export default function Sidebar({
         role="list"
         aria-label="Thumbnails"
       >
-        {images.map((image, index) => (
+        {topSpacerHeight > 0 ? <div style={{ height: topSpacerHeight, flexShrink: 0 }} /> : null}
+        {visibleImages.map((image, index) => (
           <ThumbnailItem
             key={image.path}
             image={image}
-            index={index}
-            isSelected={index === selectedIndex}
-            thumbnailUrl={thumbnailUrls[image.path] ?? ''}
-            thumbnailSize={thumbnailSize}
+            index={startIndex + index}
+            isSelected={startIndex + index === selectedIndex}
+            thumbnailUrl={getThumbnailUrl(image, thumbnailSize.width, thumbnailSize.height)}
             onSelect={onImageSelect}
             tagIndex={tagIndex}
           />
         ))}
+        {bottomSpacerHeight > 0 ? <div style={{ height: bottomSpacerHeight, flexShrink: 0 }} /> : null}
       </div>
     </aside>
   )

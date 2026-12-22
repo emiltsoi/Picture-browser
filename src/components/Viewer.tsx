@@ -1,5 +1,5 @@
 import type { FitMode, ImageItem, SlideshowTransition, TagIndex } from '../types'
-import type { MouseEvent as ReactMouseEvent, WheelEvent as ReactWheelEvent, PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
@@ -16,7 +16,6 @@ interface ViewerProps {
   isSlideshowPlaying: boolean
   slideshowTransition: SlideshowTransition
   slideshowTransitionMs: number
-  onWheel: (event: ReactWheelEvent<HTMLDivElement>) => void
   onMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
   onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -56,7 +55,6 @@ export default function Viewer({
   isSlideshowPlaying,
   slideshowTransition,
   slideshowTransitionMs,
-  onWheel,
   onMouseDown,
   onPointerDown,
   onPointerMove,
@@ -94,6 +92,26 @@ export default function Viewer({
     }
   }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, naturalImageSize])
 
+  // Track the stage size via ResizeObserver so render-time style computation
+  // never has to read layout off a DOM ref mid-render.
+  const [stageSize, setStageSize] = useState<{ width: number; height: number } | undefined>(undefined)
+
+  useEffect(() => {
+    const stage = viewerStageRef.current
+    if (!stage) return
+    const update = () => {
+      const { clientWidth, clientHeight } = stage
+      // A zero-size stage means "not laid out" — leave undefined so
+      // getRenderedImageSize falls back to the window dimensions.
+      setStageSize(clientWidth > 0 && clientHeight > 0 ? { width: clientWidth, height: clientHeight } : undefined)
+    }
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(stage)
+    return () => observer.disconnect()
+  }, [viewerStageRef, selectedImage])
+
   useEffect(() => {
     if (isSlideshowPlaying && slideshowTransition !== 'none' && selectedImageUrl !== prevImageUrlRef.current) {
       // Start transition. naturalImageSize has just been reset to {0,0} for the
@@ -113,15 +131,16 @@ export default function Viewer({
         clearTimeout(timer)
       }
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, slideshowTransitionMs])
   const viewerClassName = `${getViewerClassName(fitMode)}${isPictureMode ? ' viewer-image-picture-mode' : ''}`
   const viewerStageClassName = `viewer-stage viewer-stage-${fitMode}${isPictureMode ? ' viewer-stage-picture-mode' : ''}`
   const viewerCanvasClassName = `viewer-canvas viewer-canvas-${fitMode}${isPictureMode ? ' viewer-canvas-picture-mode' : ''}`
-  const customPixelWidth = naturalImageSize.width > 0 ? `${Math.round((naturalImageSize.width * customZoomPercent) / 100)}px` : `${customZoomPercent}%`
-  const viewerImageStyle = fitMode === 'custom'
-    ? { width: customPixelWidth, height: 'auto', maxWidth: 'none', maxHeight: 'none' }
-    : undefined
+  const viewerImageStyle = useMemo(() => {
+    const customPixelWidth = naturalImageSize.width > 0 ? `${Math.round((naturalImageSize.width * customZoomPercent) / 100)}px` : `${customZoomPercent}%`
+    return fitMode === 'custom'
+      ? { width: customPixelWidth, height: 'auto', maxWidth: 'none', maxHeight: 'none' }
+      : undefined
+  }, [fitMode, customZoomPercent, naturalImageSize])
   const pictureModeImageStyle = useMemo(() => {
     if (!isPictureMode) {
       return viewerImageStyle
@@ -198,13 +217,9 @@ export default function Viewer({
     // known size so it never balloons to the natural/full size.
     const incomingSize = naturalImageSize.width > 0 ? naturalImageSize : lastNaturalSizeRef.current
     const sizeToUse = isEntering ? incomingSize : prevNaturalSize
-    // Measure the actual viewer stage so the transition image matches the size
-    // the image is displayed at (respecting current zoom/fit), not the window.
-    const stage = viewerStageRef.current
-    const viewport = stage
-      ? { width: stage.clientWidth, height: stage.clientHeight }
-      : undefined
-    const rendered = getRenderedImageSize(sizeToUse, fitMode, customZoomPercent, viewport)
+    // Size from the measured stage so the transition image matches the size the
+    // image is displayed at (respecting current zoom/fit), not the window.
+    const rendered = getRenderedImageSize(sizeToUse, fitMode, customZoomPercent, stageSize)
     const slideTransform = getSlideTransform(isEntering)
 
     const baseStyle: Record<string, string> = { ...absoluteCenterStyle }
@@ -235,7 +250,6 @@ export default function Viewer({
       <div
         ref={viewerStageRef}
         className={viewerStageClassName}
-        onWheel={onWheel}
         onMouseDown={onMouseDown}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -257,7 +271,6 @@ export default function Viewer({
                 alt={selectedImage.name}
                 draggable={false}
                 decoding="async"
-                fetchPriority="high"
                 onLoad={onImageLoad}
                 onError={onImageError}
                 onDragStart={(event) => event.preventDefault()}
@@ -281,7 +294,6 @@ export default function Viewer({
               alt={selectedImage.name}
               draggable={false}
               decoding="async"
-              fetchPriority="high"
               onLoad={onImageLoad}
               onError={onImageError}
               onDragStart={(event) => event.preventDefault()}
@@ -289,16 +301,19 @@ export default function Viewer({
           )}
           {isImageLoading ? (
             <>
-              {naturalImageSize.width > 0 && naturalImageSize.height > 0 && (
-                <div
-                  className="skeleton-placeholder"
-                  style={{
-                    width: `${naturalImageSize.width}px`,
-                    height: `${naturalImageSize.height}px`,
-                  }}
-                  aria-hidden="true"
-                />
-              )}
+              {(() => {
+                const skeletonSize = getRenderedImageSize(lastNaturalSizeRef.current, fitMode, customZoomPercent, stageSize)
+                return skeletonSize.width > 0 && skeletonSize.height > 0 ? (
+                  <div
+                    className="skeleton-placeholder"
+                    style={{
+                      width: `${Math.round(skeletonSize.width)}px`,
+                      height: `${Math.round(skeletonSize.height)}px`,
+                    }}
+                    aria-hidden="true"
+                  />
+                ) : null
+              })()}
               <div className="viewer-loading">
                 <div className="viewer-loading-spinner" />
               </div>

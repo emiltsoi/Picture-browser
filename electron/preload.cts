@@ -1,0 +1,22 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import type { ImageItem, TagIndex } from './types.js'
+
+const api = {
+  pickDirectory: () => ipcRenderer.invoke('directory:pick') as Promise<string | null>,
+  pickImageFile: () => ipcRenderer.invoke('file:pick-image') as Promise<string | null>,
+  loadDirectory: (directoryPath: string) =>
+    ipcRenderer.invoke('directory:load', directoryPath) as Promise<ImageItem[] | null>,
+  loadDimensions: (paths: string[]) =>
+    ipcRenderer.invoke('directory:load-dimensions', paths) as Promise<Array<{ path: string; width: number | null; height: number | null }>>,
+  toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen') as Promise<boolean>,
+  isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen') as Promise<boolean>,
+  getInitialFilePath: () => ipcRenderer.invoke('file:get-initial-path') as Promise<string | null>,
+  readTagIndex: (directoryPath: string) => ipcRenderer.invoke('tags:read-index', directoryPath) as Promise<TagIndex | null>,
+  onFileOpenedFromAssociation: (callback: (filePath: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, filePath: string) => callback(filePath)
+    ipcRenderer.on('file:opened-from-association', listener)
+    return () => ipcRenderer.removeListener('file:opened-from-association', listener)
+  },
+}
+
+contextBridge.exposeInMainWorld('pictureBrowserAPI', api)

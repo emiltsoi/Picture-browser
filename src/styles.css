@@ -287,9 +287,12 @@ button {
 
 .thumbnail-card {
   display: grid;
-  grid-template-columns: 80px 1fr;
+  grid-template-columns: var(--thumbnail-width, 80px) 1fr;
+  flex-shrink: 0;
   gap: 10px;
   width: 100%;
+  height: calc(var(--thumbnail-height, 60px) + 18px);
+  overflow: hidden;
   padding: var(--spacing-sm);
   border-radius: var(--radius-lg);
   border: 1px solid #2f2f2f;

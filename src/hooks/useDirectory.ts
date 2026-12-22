@@ -1,0 +1,211 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ImageItem, TagIndex } from '../types'
+import { getSelectedImageIndex } from '../utils/image'
+import { getParentDirectory } from '../utils/path'
+
+type Api = NonNullable<typeof window.pictureBrowserAPI>
+
+type IsCurrent = { current: number }
+
+async function fillDimensions(
+  api: Api,
+  images: ImageItem[],
+  requestId: number,
+  loadRequestIdRef: IsCurrent,
+  setImages: React.Dispatch<React.SetStateAction<ImageItem[]>>,
+) {
+  const pending = images.filter((image) => image.width === null).map((image) => image.path)
+
+  for (let i = 0; i < pending.length; i += DIMENSIONS_BATCH) {
+    // A newer directory load superseded this fill — stop quietly.
+    if (requestId !== loadRequestIdRef.current) {
+      return
+    }
+
+    const chunk = pending.slice(i, i + DIMENSIONS_BATCH)
+    let results
+    try {
+      results = await api.loadDimensions(chunk)
+    } catch {
+      continue
+    }
+
+    if (requestId !== loadRequestIdRef.current) {
+      return
+    }
+
+    const dimsByPath = new Map(results.map((d) => [d.path, d]))
+    setImages((current) =>
+      current.map((item) => {
+        const dims = dimsByPath.get(item.path)
+        if (!dims) {
+          return item
+        }
+        return {
+          ...item,
+          width: dims.width,
+          height: dims.height,
+          resolution: dims.width && dims.height ? dims.width * dims.height : null,
+        }
+      }),
+    )
+  }
+}
+
+interface UseDirectoryOptions {
+  api: Api | undefined
+  // Extra cleanup the caller wants when a directory (re)loads, e.g. clearing
+  // tag selections.
+  onLoaded?: () => void
+}
+
+// Dimensions arrive in background chunks after the fast stat-only scan so a
+// folder renders immediately; each IPC call covers ~200 files.
+const DIMENSIONS_BATCH = 200
+
+export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
+  const onLoadedRef = useRef(onLoaded)
+  useEffect(() => {
+    onLoadedRef.current = onLoaded
+  })
+
+  const [directoryPath, setDirectoryPath] = useState('')
+  const [images, setImages] = useState<ImageItem[]>([])
+  const [selectedIndex, setSelectedIndex] = useState(0)
+  const [tagIndex, setTagIndex] = useState<TagIndex | null>(null)
+  const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState('')
+  const loadRequestIdRef = useRef(0)
+  // Read the latest path inside loadDirectory without making it a dependency —
+  // a changing dep would re-subscribe the mount effect below on every load.
+  const directoryPathRef = useRef(directoryPath)
+  useEffect(() => {
+    directoryPathRef.current = directoryPath
+  })
+
+  const loadDirectory = useCallback(async (nextPath?: string, preferredFilePath?: string) => {
+    if (!api) {
+      setError('Desktop bridge is unavailable.')
+      return
+    }
+
+    const pathToLoad = (nextPath ?? directoryPathRef.current).trim()
+
+    if (!pathToLoad) {
+      setError('Enter or choose a folder path.')
+      return
+    }
+
+    const requestId = ++loadRequestIdRef.current
+    setIsLoading(true)
+    setError('')
+
+    try {
+      const [loadedImages, tagData] = await Promise.all([
+        api.loadDirectory(pathToLoad),
+        api.readTagIndex(pathToLoad),
+      ])
+
+      // A newer load superseded this request — drop the stale result.
+      if (requestId !== loadRequestIdRef.current) {
+        return
+      }
+
+      if (loadedImages === null) {
+        setError('Directory not found or inaccessible.')
+        setImages([])
+        setSelectedIndex(0)
+        setTagIndex(null)
+        onLoadedRef.current?.()
+        return
+      }
+
+      setDirectoryPath(pathToLoad)
+      setImages(loadedImages)
+      setTagIndex(tagData)
+      onLoadedRef.current?.()
+      setSelectedIndex(preferredFilePath ? getSelectedImageIndex(loadedImages, preferredFilePath) : 0)
+
+      if (loadedImages.length === 0) {
+        setError('No supported images found in this folder.')
+      }
+
+      void fillDimensions(api, loadedImages, requestId, loadRequestIdRef, setImages)
+    } catch (loadError) {
+      if (requestId !== loadRequestIdRef.current) {
+        return
+      }
+      setImages([])
+      setSelectedIndex(0)
+      setError(loadError instanceof Error ? loadError.message : 'Failed to load the directory.')
+    } finally {
+      if (requestId === loadRequestIdRef.current) {
+        setIsLoading(false)
+      }
+    }
+  }, [api])
+
+  const browseDirectory = useCallback(async () => {
+    if (!api) {
+      setError('Desktop bridge is unavailable.')
+      return
+    }
+
+    const pickedPath = await api.pickDirectory()
+    if (pickedPath) {
+      setDirectoryPath(pickedPath)
+      await loadDirectory(pickedPath)
+    }
+  }, [api, loadDirectory])
+
+  const openImageFile = useCallback(async () => {
+    if (!api) {
+      setError('Desktop bridge is unavailable.')
+      return
+    }
+
+    const pickedFile = await api.pickImageFile()
+    if (!pickedFile) {
+      return
+    }
+
+    const parentDirectory = getParentDirectory(pickedFile)
+    setDirectoryPath(parentDirectory)
+    await loadDirectory(parentDirectory, pickedFile)
+  }, [api, loadDirectory])
+
+  // Initial file (launched via file association) + files opened while running.
+  useEffect(() => {
+    if (!api) {
+      setError('Desktop bridge failed to load. Restart the app after the preload fix is applied.')
+      return
+    }
+
+    void api.getInitialFilePath().then((initialPath) => {
+      if (initialPath) {
+        const parentDirectory = getParentDirectory(initialPath)
+        void loadDirectory(parentDirectory, initialPath)
+      }
+    })
+
+    return api.onFileOpenedFromAssociation((filePath) => {
+      const parentDirectory = getParentDirectory(filePath)
+      void loadDirectory(parentDirectory, filePath)
+    })
+  }, [api, loadDirectory])
+
+  return {
+    directoryPath,
+    setDirectoryPath,
+    images,
+    selectedIndex,
+    setSelectedIndex,
+    tagIndex,
+    isLoading,
+    error,
+    setError,
+    loadDirectory,
+    browseDirectory,
+    openImageFile,
+  }
+}
