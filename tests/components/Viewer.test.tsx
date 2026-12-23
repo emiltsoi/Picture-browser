@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import Viewer from '../../src/components/Viewer'
 import type { FitMode, SlideshowTransition } from '../../src/types'
 
@@ -135,5 +135,94 @@ describe('Viewer Component', () => {
     
     const imageAfterModeChange = screen.getByAltText('test-image.jpg')
     expect(imageAfterModeChange).toBeInTheDocument()
+  })
+})
+
+describe('zoom hot-swap', () => {
+  const largeImage = {
+    path: '/test/large.jpg',
+    name: 'large-image.jpg',
+    size: 10240000,
+    modifiedTime: 1704067200000,
+    width: 6000,
+    height: 4000,
+    resolution: 24000000,
+    mimeType: 'image/jpeg',
+    isAnimated: false,
+  }
+
+  const baseProps = {
+    selectedImage: largeImage,
+    fitMode: 'fit-screen' as FitMode,
+    customZoomPercent: 100,
+    isPictureMode: false,
+    picturePan: { x: 0, y: 0 },
+    naturalImageSize: { width: 2560, height: 1707 },
+    isImageLoading: false,
+    isSlideshowPlaying: false,
+    slideshowTransition: 'none' as SlideshowTransition,
+    slideshowTransitionMs: 400,
+    onMouseDown: vi.fn(),
+    onPointerDown: vi.fn(),
+    onPointerMove: vi.fn(),
+    onPointerUp: vi.fn(),
+    onPointerCancel: vi.fn(),
+    onImageLoad: vi.fn(),
+    onImageError: vi.fn(),
+    viewerStageRef: { current: document.createElement('div') },
+    viewerImageRef: { current: null },
+    tagIndex: null,
+  }
+
+  function mockImageConstructor() {
+    const created: Array<{ src: string; onload: (() => void) | null; onerror: (() => void) | null }> = []
+    class FakeImage {
+      src = ''
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      constructor() {
+        created.push(this)
+      }
+    }
+    vi.stubGlobal('Image', FakeImage)
+    return created
+  }
+
+  it('keeps the preview on screen while the original preloads, then swaps', async () => {
+    const created = mockImageConstructor()
+    const { container, rerender } = render(<Viewer {...baseProps} fitMode="fit-screen" />)
+    const img = container.querySelector('img.viewer-image') as HTMLImageElement
+    expect(img.src).toContain('pbprev:')
+
+    // Zooming to actual size upgrades the display URL to the original.
+    rerender(<Viewer {...baseProps} fitMode="actual" />)
+
+    // The visible image must NOT blank: still the preview while preloading.
+    expect(img.src).toContain('pbprev:')
+    expect(created).toHaveLength(1)
+    expect(created[0].src).toContain('pbimg:')
+
+    // Once the original is decoded, the visible image swaps to it.
+    await act(async () => {
+      created[0].onload?.()
+    })
+    expect(img.src).toContain('pbimg:')
+    vi.unstubAllGlobals()
+  })
+
+  it('swaps immediately on navigation even mid-upgrade', async () => {
+    const created = mockImageConstructor()
+    const { container, rerender } = render(<Viewer {...baseProps} fitMode="fit-screen" />)
+    const img = container.querySelector('img.viewer-image') as HTMLImageElement
+
+    rerender(<Viewer {...baseProps} fitMode="actual" />)
+    expect(created).toHaveLength(1)
+
+    // Navigating to another image must not wait for the stale preload.
+    const nextImage = { ...largeImage, path: '/test/next.jpg', name: 'next.jpg' }
+    rerender(<Viewer {...baseProps} selectedImage={nextImage} fitMode="fit-screen" />)
+    expect(img.src).toContain('pbprev:')
+    expect(img.src).toContain(encodeURIComponent('/test/next.jpg'))
+    vi.unstubAllGlobals()
   })
 })

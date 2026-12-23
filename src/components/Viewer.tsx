@@ -3,7 +3,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
-import { getDisplayUrl } from '../utils/display'
+import { getDisplayUrl, isPreviewToOriginalUpgrade } from '../utils/display'
 
 interface ViewerProps {
   selectedImage: ImageItem | null
@@ -77,6 +77,36 @@ export default function Viewer({
     () => (selectedImage ? getDisplayUrl(selectedImage, fitMode, customZoomPercent, stageSize) : ''),
     [selectedImage, fitMode, customZoomPercent, stageSize],
   )
+
+  // Hot-swap: when the display URL upgrades preview→original for the same
+  // image (zooming into detail), keep the preview on screen while the
+  // original preloads — a direct src swap blanks the img element for the
+  // entire stream+decode of a file 10x larger. Anything else (navigation,
+  // zooming back out) swaps immediately; previews make that cheap.
+  const [renderedUrl, setRenderedUrl] = useState(displayUrl)
+  useEffect(() => {
+    if (displayUrl === renderedUrl) {
+      return
+    }
+    if (!isPreviewToOriginalUpgrade(renderedUrl, displayUrl)) {
+      setRenderedUrl(displayUrl)
+      return
+    }
+    let cancelled = false
+    const target = displayUrl
+    const preloader = new Image()
+    // Swapping even on error surfaces the broken-image state rather than
+    // soft-locking the viewer on a stale preview.
+    preloader.onload = preloader.onerror = () => {
+      if (!cancelled) {
+        setRenderedUrl(target)
+      }
+    }
+    preloader.src = target
+    return () => {
+      cancelled = true
+    }
+  }, [displayUrl, renderedUrl])
 
   // `animating` is false on the first frame of a transition (images mount in
   // their START state) then flipped to true on the next frame so CSS animates
@@ -298,7 +328,7 @@ export default function Viewer({
               ref={viewerImageRef}
               className={viewerClassName}
               style={pictureModeImageStyle}
-              src={displayUrl}
+              src={renderedUrl}
               alt={selectedImage.name}
               draggable={false}
               decoding="async"

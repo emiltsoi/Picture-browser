@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { PREVIEW_LONG_EDGE, getDisplayUrl, shouldUseOriginal } from '../../src/utils/display'
+import { PREVIEW_LONG_EDGE, getDisplayUrl, isPreviewToOriginalUpgrade, shouldUseOriginal } from '../../src/utils/display'
 import type { ImageItem } from '../../src/types'
 
 function makeImage(overrides: Partial<ImageItem> = {}): ImageItem {
@@ -96,5 +96,30 @@ describe('getDisplayUrl', () => {
     expect(getDisplayUrl(makeImage(), 'actual', 100)).toBe(
       `pbimg://local/?path=${encodeURIComponent('/img/photo.jpg')}`,
     )
+  })
+})
+
+describe('isPreviewToOriginalUpgrade', () => {
+  const preview = `pbprev://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123`
+  const original = `pbimg://local/?path=${encodeURIComponent('/img/a.jpg')}`
+  const otherPreview = `pbprev://local/?path=${encodeURIComponent('/img/b.jpg')}&v=123`
+  const otherOriginal = `pbimg://local/?path=${encodeURIComponent('/img/b.jpg')}`
+
+  it('detects a same-image preview-to-original upgrade', () => {
+    expect(isPreviewToOriginalUpgrade(preview, original)).toBe(true)
+  })
+
+  it('is not an upgrade across different images (navigation)', () => {
+    expect(isPreviewToOriginalUpgrade(preview, otherOriginal)).toBe(false)
+    expect(isPreviewToOriginalUpgrade(otherPreview, original)).toBe(false)
+  })
+
+  it('is not an upgrade between two previews or two originals', () => {
+    expect(isPreviewToOriginalUpgrade(preview, otherPreview)).toBe(false)
+    expect(isPreviewToOriginalUpgrade(original, otherOriginal)).toBe(false)
+  })
+
+  it('is not an upgrade going original-to-preview (zooming back out)', () => {
+    expect(isPreviewToOriginalUpgrade(original, preview)).toBe(false)
   })
 })

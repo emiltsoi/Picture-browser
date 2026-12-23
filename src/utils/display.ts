@@ -90,3 +90,24 @@ export function getDisplayUrl(
     ? getImageFileUrl(image.path)
     : getPreviewUrl(image.path, image.modifiedTime)
 }
+
+function pathParam(url: string): string | null {
+  try {
+    return new URL(url).searchParams.get('path')
+  } catch {
+    return null
+  }
+}
+
+// True when the display URL is upgrading from a preview to the original bytes
+// OF THE SAME IMAGE — the zoom-into-detail case. Swapping src directly blanks
+// the img element until the much larger original streams and decodes, so the
+// viewer preloads first and keeps the preview on screen meanwhile (same
+// aspect ratio, so the interim is visually seamless bar sharpness).
+export function isPreviewToOriginalUpgrade(currentUrl: string, nextUrl: string): boolean {
+  if (!currentUrl.startsWith('pbprev:') || !nextUrl.startsWith('pbimg:')) {
+    return false
+  }
+  const currentPath = pathParam(currentUrl)
+  return currentPath !== null && currentPath === pathParam(nextUrl)
+}
