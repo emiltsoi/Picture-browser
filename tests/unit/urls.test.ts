@@ -30,17 +30,20 @@ describe('urls', () => {
   })
 
   describe('getThumbnailUrl', () => {
-    it('builds a pbthumb URL with path and dimensions', () => {
-      const url = getThumbnailUrl(image, 96, 72)
+    it('builds a pbthumb URL with path and content version, no dimensions', () => {
+      const url = getThumbnailUrl(image)
       const parsed = new URL(url)
       expect(parsed.protocol).toBe('pbthumb:')
       expect(parsed.searchParams.get('path')).toBe(image.path)
-      expect(parsed.searchParams.get('w')).toBe('96')
-      expect(parsed.searchParams.get('h')).toBe('72')
+      expect(parsed.searchParams.get('v')).toBe(String(image.modifiedTime))
+      // Canonical-sized server-side: dimensions must not appear, so switching
+      // thumbnail size in the UI never invalidates caches.
+      expect(parsed.searchParams.get('w')).toBeNull()
+      expect(parsed.searchParams.get('h')).toBeNull()
     })
 
-    it('changes when thumbnail dimensions change', () => {
-      expect(getThumbnailUrl(image, 96, 72)).not.toBe(getThumbnailUrl(image, 128, 96))
+    it('changes when the file content version changes', () => {
+      expect(getThumbnailUrl({ ...image, modifiedTime: 1 })).not.toBe(getThumbnailUrl(image))
     })
   })
 })

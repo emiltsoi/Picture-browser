@@ -9,6 +9,8 @@ import {
   writeCachedThumbnail,
   cleanupThumbnailCache,
   getThumbnailJpeg,
+  THUMBNAIL_CANONICAL_WIDTH,
+  THUMBNAIL_CANONICAL_HEIGHT,
 } from '../../electron/thumbnail-cache.js'
 
 vi.mock('electron', () => {
@@ -59,22 +61,21 @@ describe('Thumbnail Cache', () => {
 
   describe('getThumbnailCacheKey', () => {
     it('generates consistent cache keys for same inputs', () => {
-      const key1 = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024, 200, 200)
-      const key2 = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024, 200, 200)
+      const key1 = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024)
+      const key2 = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024)
       expect(key1).toBe(key2)
     })
 
     it('generates a 64-character hex digest', () => {
-      const key = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024, 200, 200)
+      const key = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024)
       expect(key).toMatch(/^[0-9a-f]{64}$/)
     })
 
-    it('generates different cache keys for different inputs', () => {
-      const base = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024, 200, 200)
-      expect(getThumbnailCacheKey('/path/to/other.jpg', 1234567890, 1024, 200, 200)).not.toBe(base)
-      expect(getThumbnailCacheKey('/path/to/image.jpg', 999, 1024, 200, 200)).not.toBe(base)
-      expect(getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 2048, 200, 200)).not.toBe(base)
-      expect(getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024, 300, 300)).not.toBe(base)
+    it('generates different cache keys for different content identity', () => {
+      const base = getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 1024)
+      expect(getThumbnailCacheKey('/path/to/other.jpg', 1234567890, 1024)).not.toBe(base)
+      expect(getThumbnailCacheKey('/path/to/image.jpg', 999, 1024)).not.toBe(base)
+      expect(getThumbnailCacheKey('/path/to/image.jpg', 1234567890, 2048)).not.toBe(base)
     })
   })
 
@@ -131,14 +132,14 @@ describe('Thumbnail Cache', () => {
       mockFs.stat.mockResolvedValue({ mtimeMs: 1234567890, size: 1024 } as never)
       mockFs.readFile.mockResolvedValue(jpeg)
 
-      const result = await getThumbnailJpeg('/img/photo.jpg', 200, 200)
+      const result = await getThumbnailJpeg('/img/photo.jpg')
 
       expect(result).toBe(jpeg)
       expect(mockCreateThumbnailFromPath).not.toHaveBeenCalled()
       expect(mockFs.writeFile).not.toHaveBeenCalled()
     })
 
-    it('generates, caches and returns the JPEG buffer on cache miss', async () => {
+    it('generates at canonical size, caches and returns the JPEG buffer on cache miss', async () => {
       const jpeg = Buffer.from('fresh-jpeg')
       const toJPEG = vi.fn(() => jpeg)
       mockFs.stat.mockResolvedValue({ mtimeMs: 1234567890, size: 1024 } as never)
@@ -147,13 +148,16 @@ describe('Thumbnail Cache', () => {
       mockFs.mkdir.mockResolvedValue(undefined)
       mockFs.writeFile.mockResolvedValue(undefined)
 
-      const result = await getThumbnailJpeg('/img/photo.jpg', 200, 200)
+      const result = await getThumbnailJpeg('/img/photo.jpg')
 
       expect(result).toBe(jpeg)
-      expect(mockCreateThumbnailFromPath).toHaveBeenCalledWith('/img/photo.jpg', { width: 200, height: 200 })
+      expect(mockCreateThumbnailFromPath).toHaveBeenCalledWith('/img/photo.jpg', {
+        width: THUMBNAIL_CANONICAL_WIDTH,
+        height: THUMBNAIL_CANONICAL_HEIGHT,
+      })
       expect(toJPEG).toHaveBeenCalledWith(80)
 
-      const expectedKey = getThumbnailCacheKey('/img/photo.jpg', 1234567890, 1024, 200, 200)
+      const expectedKey = getThumbnailCacheKey('/img/photo.jpg', 1234567890, 1024)
       expect(mockFs.writeFile).toHaveBeenCalledWith(
         path.join(getThumbnailCacheDir(), `${expectedKey}.jpg`),
         jpeg

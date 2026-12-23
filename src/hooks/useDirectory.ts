@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { startTransition, useCallback, useEffect, useRef, useState } from 'react'
 import type { ImageItem, TagIndex } from '../types'
 import { getSelectedImageIndex } from '../utils/image'
 import { getParentDirectory } from '../utils/path'
@@ -44,22 +44,27 @@ async function fillMetadata(
         missingDims.push(meta.path)
       }
     }
-    setImages((current) =>
-      current.map((item) => {
-        const meta = metaByPath.get(item.path)
-        if (!meta) {
-          return item
-        }
-        return {
-          ...item,
-          size: meta.size,
-          modifiedTime: meta.modifiedTime,
-          width: meta.width,
-          height: meta.height,
-          resolution: meta.width && meta.height ? meta.width * meta.height : null,
-        }
-      }),
-    )
+    // Metadata fills are non-urgent: marking them as transitions keeps
+    // navigation and input rendering ahead of the re-sort/re-render churn
+    // each streaming batch would otherwise cause.
+    startTransition(() => {
+      setImages((current) =>
+        current.map((item) => {
+          const meta = metaByPath.get(item.path)
+          if (!meta) {
+            return item
+          }
+          return {
+            ...item,
+            size: meta.size,
+            modifiedTime: meta.modifiedTime,
+            width: meta.width,
+            height: meta.height,
+            resolution: meta.width && meta.height ? meta.width * meta.height : null,
+          }
+        }),
+      )
+    })
   }
 
   // Phase C: header reads for the (few) files the persistent cache missed.
@@ -93,20 +98,22 @@ async function fillDimensions(
     }
 
     const dimsByPath = new Map(results.map((d) => [d.path, d]))
-    setImages((current) =>
-      current.map((item) => {
-        const dims = dimsByPath.get(item.path)
-        if (!dims) {
-          return item
-        }
-        return {
-          ...item,
-          width: dims.width,
-          height: dims.height,
-          resolution: dims.width && dims.height ? dims.width * dims.height : null,
-        }
-      }),
-    )
+    startTransition(() => {
+      setImages((current) =>
+        current.map((item) => {
+          const dims = dimsByPath.get(item.path)
+          if (!dims) {
+            return item
+          }
+          return {
+            ...item,
+            width: dims.width,
+            height: dims.height,
+            resolution: dims.width && dims.height ? dims.width * dims.height : null,
+          }
+        }),
+      )
+    })
   }
 }
 

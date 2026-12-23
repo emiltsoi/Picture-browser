@@ -7,8 +7,11 @@ export function getImageFileUrl(filePath: string): string {
   return `pbimg://local/?path=${encodeURIComponent(filePath)}`
 }
 
-export function getThumbnailUrl(image: ImageItem, width: number, height: number): string {
-  return `pbthumb://local/?path=${encodeURIComponent(image.path)}&w=${width}&h=${height}&v=${image.modifiedTime}`
+// Thumbnails are canonical-sized server-side (see electron/thumbnail-cache.ts),
+// so the URL carries no dimensions: switching thumbnail size in the UI only
+// changes CSS scaling and never invalidates memory or disk caches.
+export function getThumbnailUrl(image: ImageItem): string {
+  return `pbthumb://local/?path=${encodeURIComponent(image.path)}&v=${image.modifiedTime}`
 }
 
 // Screen-size preview served by the main process (see electron/preview-cache.ts).

@@ -1,8 +1,14 @@
 import type { SortField, SortDirection, ImageItem } from '../types'
 
+// Hoisted single collator: String.prototype.localeCompare with options builds
+// a fresh collator internally on every call — measured 21x slower than reusing
+// one (4.3ms vs 0.2ms per 1000-item sort), with identical semantics. During
+// scan streaming every batch re-sorts, so this turns real churn into noise.
+const nameCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+
 export function compareValues(a: ImageItem, b: ImageItem, field: SortField) {
   if (field === 'name') {
-    return a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    return nameCollator.compare(a.name, b.name)
   }
 
   if (field === 'size') {

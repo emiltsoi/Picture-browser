@@ -175,7 +175,7 @@ export default function Sidebar({
             image={image}
             index={startIndex + index}
             isSelected={startIndex + index === selectedIndex}
-            thumbnailUrl={getThumbnailUrl(image, thumbnailSize.width, thumbnailSize.height)}
+            thumbnailUrl={getThumbnailUrl(image)}
             onSelect={onImageSelect}
             tagIndex={tagIndex}
           />

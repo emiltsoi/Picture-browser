@@ -190,19 +190,18 @@ app.whenReady().then(() => {
     }
   })
 
-  // Thumbnail: pbthumb://local/?path=<encoded>&w=<px>&h=<px>
+  // Thumbnail: pbthumb://local/?path=<encoded>&v=<mtime>. Canonical-sized in
+  // the cache; the renderer scales with CSS.
   protocol.handle('pbthumb', async (request) => {
     const url = new URL(request.url)
     const filePath = url.searchParams.get('path') ?? ''
-    const width = Number(url.searchParams.get('w')) || 96
-    const height = Number(url.searchParams.get('h')) || 72
 
     if (!filePath || !isImageFile(filePath)) {
       return new Response('Not found', { status: 404 })
     }
 
     try {
-      const jpeg = await scheduleDecode(TIER_VISIBLE, () => getThumbnailJpeg(filePath, width, height))
+      const jpeg = await scheduleDecode(TIER_VISIBLE, () => getThumbnailJpeg(filePath))
       // Versioned URLs (see pbprev) make immutable caching safe here too.
       return new Response(new Uint8Array(jpeg), {
         headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' },
@@ -228,13 +227,17 @@ app.whenReady().then(() => {
     // byte-identical to the display URL so a completed prefetch is a memory
     // cache hit at arrival, and FIFO ordering already protects the image the
     // user is waiting on (requested before any prefetch).
-    const tier = url.searchParams.get('bg') === '2' ? TIER_BACKGROUND : TIER_INTERACTIVE
-    const jpeg = await scheduleDecode(tier, () => getPreviewJpeg(filePath))
+    const isWarm = url.searchParams.get('bg') === '2'
+    const jpeg = await scheduleDecode(isWarm ? TIER_BACKGROUND : TIER_INTERACTIVE, () => getPreviewJpeg(filePath))
     if (jpeg) {
       // immutable is safe because the URL carries the file's mtime as a
       // version param: overwritten content means a new URL, never a stale hit.
+      // Warming responses are no-store: their only purpose is triggering the
+      // server-side generation, and caching ~800KB per file in Chromium's HTTP
+      // cache as well would double storage and churn out the useful entries.
+      const cacheControl = isWarm ? 'no-store' : 'public, max-age=31536000, immutable'
       return new Response(new Uint8Array(jpeg), {
-        headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' },
+        headers: { 'content-type': 'image/jpeg', 'cache-control': cacheControl },
       })
     }
 

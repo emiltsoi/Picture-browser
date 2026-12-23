@@ -3,18 +3,29 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 
+// Thumbnails are generated at one canonical size regardless of the size
+// selected in the UI: the browser scales them down losslessly, and a single
+// cache entry per file means switching thumbnail size never regenerates the
+// entire cache. Canonical is the largest UI size so downscaling always has
+// enough pixels.
+export const THUMBNAIL_CANONICAL_WIDTH = 192
+export const THUMBNAIL_CANONICAL_HEIGHT = 144
+
 // Returns the JPEG bytes for a thumbnail of `filePath`, reading from the
 // on-disk cache when possible and writing through on a miss.
-export async function getThumbnailJpeg(filePath: string, width: number, height: number): Promise<Buffer> {
+export async function getThumbnailJpeg(filePath: string): Promise<Buffer> {
   const stats = await fs.stat(filePath)
-  const cacheKey = getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size, width, height)
+  const cacheKey = getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size)
 
   const cached = await readCachedThumbnail(cacheKey)
   if (cached) {
     return cached
   }
 
-  const thumbnail = await nativeImage.createThumbnailFromPath(filePath, { width, height })
+  const thumbnail = await nativeImage.createThumbnailFromPath(filePath, {
+    width: THUMBNAIL_CANONICAL_WIDTH,
+    height: THUMBNAIL_CANONICAL_HEIGHT,
+  })
   const jpeg = thumbnail.toJPEG(80)
   void writeCachedThumbnail(cacheKey, jpeg)
   return jpeg
@@ -24,10 +35,10 @@ export function getThumbnailCacheDir() {
   return path.join(app.getPath('userData'), 'thumbs')
 }
 
-export function getThumbnailCacheKey(filePath: string, mtime: number, size: number, width: number, height: number) {
+export function getThumbnailCacheKey(filePath: string, mtime: number, size: number) {
   const hash = crypto
     .createHash('sha256')
-    .update(`${filePath}|${mtime}|${size}|${width}|${height}`)
+    .update(`${filePath}|${mtime}|${size}`)
     .digest('hex')
   return hash
 }
