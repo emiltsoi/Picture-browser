@@ -25,7 +25,6 @@ describe('Viewer Component', () => {
 
   const defaultProps = {
     selectedImage: mockImage,
-    selectedImageUrl: 'file:///test/image.jpg',
     fitMode: 'fit-screen' as FitMode,
     customZoomPercent: 100,
     isPictureMode: false,
@@ -101,7 +100,6 @@ describe('Viewer Component', () => {
     const props = {
       ...defaultProps,
       selectedImage: null,
-      selectedImageUrl: '',
     }
     
     render(<Viewer {...props} />)

@@ -10,6 +10,7 @@ import { TagFilter, type TagFilterMode } from './components/TagFilter'
 import { useDirectory } from './hooks/useDirectory'
 import { useImageLoader } from './hooks/useImageLoader'
 import { useImageNavigation } from './hooks/useImageNavigation'
+import { usePreviewWarmer } from './hooks/usePreviewWarmer'
 import { useSlideshow } from './hooks/useSlideshow'
 import { useViewerTransform } from './hooks/useViewerTransform'
 import { getDisplaySelectedIndex } from './utils/image'
@@ -180,6 +181,8 @@ export default function App() {
     onStop: () => setIsSlideshowPlaying(false),
   })
 
+  usePreviewWarmer(filteredImages, isPictureMode ? displaySelectedIndex : null)
+
   async function handleToggleFullscreen() {
     if (!api) {
       setError('Desktop bridge is unavailable.')
@@ -342,7 +345,6 @@ export default function App() {
         <section className="viewer-panel">
           <Viewer
             selectedImage={selectedImage}
-            selectedImageUrl={selectedImageUrl}
             fitMode={fitMode}
             customZoomPercent={customZoomPercent}
             isPictureMode={isPictureMode}

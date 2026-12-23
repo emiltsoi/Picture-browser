@@ -7,34 +7,23 @@ import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './fil
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg } from './thumbnail-cache.js'
 import { initMetadataCache } from './metadata-cache.js'
+import { getPreviewJpeg } from './preview-cache.js'
+import { createScheduler, TIER_INTERACTIVE, TIER_VISIBLE, TIER_BACKGROUND } from './scheduler.js'
 
 let mainWindow: BrowserWindow | null = null
 
 // Custom schemes that stream image bytes straight from disk — avoids base64
 // data URLs and per-image IPC roundtrips. Registered before app ready.
+const schemePrivileges = { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true }
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'pbimg', privileges: { standard: true, secure: true, stream: true } },
-  { scheme: 'pbthumb', privileges: { standard: true, secure: true, stream: true } },
+  { scheme: 'pbimg', privileges: schemePrivileges },
+  { scheme: 'pbthumb', privileges: schemePrivileges },
+  { scheme: 'pbprev', privileges: schemePrivileges },
 ])
 
-// Bound thumbnail generation so a large album doesn't spawn unbounded
-// nativeImage work when many <img> tags request at once.
-const THUMBNAIL_REQUEST_CONCURRENCY = 8
-let thumbnailInflight = 0
-const thumbnailQueue: Array<() => void> = []
-
-async function withThumbnailSlot<T>(fn: () => Promise<T>): Promise<T> {
-  if (thumbnailInflight >= THUMBNAIL_REQUEST_CONCURRENCY) {
-    await new Promise<void>((resolve) => thumbnailQueue.push(resolve))
-  }
-  thumbnailInflight++
-  try {
-    return await fn()
-  } finally {
-    thumbnailInflight--
-    thumbnailQueue.shift()?.()
-  }
-}
+// All heavy decode work funnels through one priority-aware scheduler so the
+// image the user is looking at never waits behind background thumbnail churn.
+const scheduleDecode = createScheduler()
 
 function pathFromRequest(request: Request): string {
   return new URL(request.url).searchParams.get('path') ?? ''
@@ -213,8 +202,44 @@ app.whenReady().then(() => {
     }
 
     try {
-      const jpeg = await withThumbnailSlot(() => getThumbnailJpeg(filePath, width, height))
-      return new Response(new Uint8Array(jpeg), { headers: { 'content-type': 'image/jpeg' } })
+      const jpeg = await scheduleDecode(TIER_VISIBLE, () => getThumbnailJpeg(filePath, width, height))
+      // Versioned URLs (see pbprev) make immutable caching safe here too.
+      return new Response(new Uint8Array(jpeg), {
+        headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' },
+      })
+    } catch {
+      return new Response('Not found', { status: 404 })
+    }
+  })
+
+  // Screen-size preview: pbprev://local/?path=<encoded>. Falls back to the
+  // original bytes when no preview can be produced (undecodable formats), so
+  // the renderer always gets something displayable from this scheme.
+  // bg=1 marks speculative prefetch traffic: it yields to interactive work.
+  protocol.handle('pbprev', async (request) => {
+    const url = new URL(request.url)
+    const filePath = url.searchParams.get('path') ?? ''
+    if (!filePath || !isImageFile(filePath)) {
+      return new Response('Not found', { status: 404 })
+    }
+
+    // bg=2 marks idle-time warming: speculative work that yields to everything.
+    // Neighbor prefetch deliberately uses the unmarked interactive URL — it is
+    // byte-identical to the display URL so a completed prefetch is a memory
+    // cache hit at arrival, and FIFO ordering already protects the image the
+    // user is waiting on (requested before any prefetch).
+    const tier = url.searchParams.get('bg') === '2' ? TIER_BACKGROUND : TIER_INTERACTIVE
+    const jpeg = await scheduleDecode(tier, () => getPreviewJpeg(filePath))
+    if (jpeg) {
+      // immutable is safe because the URL carries the file's mtime as a
+      // version param: overwritten content means a new URL, never a stale hit.
+      return new Response(new Uint8Array(jpeg), {
+        headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' },
+      })
+    }
+
+    try {
+      return await net.fetch(pathToFileURL(filePath).href)
     } catch {
       return new Response('Not found', { status: 404 })
     }

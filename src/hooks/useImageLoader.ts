@@ -1,8 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ImageItem } from '../types'
-import { getImageFileUrl } from '../utils/urls'
+import { getImageFileUrl, getPreviewUrl } from '../utils/urls'
 
 const PRELOAD_RANGE = 2
+
+// Neighbors are prefetched through the fast preview cache whenever they would
+// display as previews — decoding a ~6MP preview is ~6x cheaper than a 24MP
+// original, and preview bitmaps are small enough to survive in memory cache.
+// Animated/vector images always use original bytes (previews are static).
+function getPreloadUrl(image: ImageItem): string {
+  if (image.isAnimated || image.mimeType === 'image/svg+xml') {
+    return getImageFileUrl(image.path)
+  }
+  // Must be byte-identical to the display URL: Chromium's memory cache keys on
+  // the full URL, so a prefetch marked any differently would never produce a
+  // cache hit when the user navigates onto the image.
+  return getPreviewUrl(image.path, image.modifiedTime)
+}
 
 interface UseImageLoaderOptions {
   selectedImage: ImageItem | null
@@ -45,7 +59,7 @@ export function useImageLoader({
         }
         preloadedPathsRef.current.add(image.path)
         const img = new Image()
-        img.src = getImageFileUrl(image.path)
+        img.src = getPreloadUrl(image)
         void img.decode().catch(() => {})
       }
     }

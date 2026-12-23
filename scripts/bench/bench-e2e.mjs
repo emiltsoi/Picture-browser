@@ -5,6 +5,7 @@
 import { spawn } from 'node:child_process'
 import http from 'node:http'
 import path from 'node:path'
+import fs from 'node:fs'
 
 const electronExe = path.resolve('node_modules/electron/dist/electron.exe')
 const imageFile = process.argv[2] ? path.resolve(process.argv[2]) : null
@@ -55,11 +56,20 @@ async function main() {
   const env = { ...process.env }
   delete env.ELECTRON_RUN_AS_NODE
 
+  // Isolated userData so benches never touch the real app's caches and
+  // cold/warm state is controlled entirely by wiping bench-data/prev-userdata.
+  const benchUserData = path.resolve('bench-data/prev-userdata')
+  fs.mkdirSync(benchUserData, { recursive: true })
+
   const spawnTime = performance.now()
-  const child = spawn(electronExe, ['.', `--remote-debugging-port=${PORT}`, imageFile], {
-    env,
-    stdio: 'ignore',
-  })
+  const child = spawn(
+    electronExe,
+    ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${benchUserData}`, imageFile],
+    {
+      env,
+      stdio: 'ignore',
+    },
+  )
 
   try {
     const target = await waitForTarget()
@@ -123,6 +133,7 @@ async function main() {
     // from keypress until the incoming image completes its decode. ---
     const navResults = await evaluate(`(async () => {
       const timings = []
+      const paceMs = ${process.env.NAV_PACE_MS ? Number(process.env.NAV_PACE_MS) : 0}
       for (let i = 0; i < ${navSteps}; i++) {
         const img = document.querySelector('.viewer-image')
         const start = performance.now()
@@ -143,6 +154,10 @@ async function main() {
           setTimeout(check, 8)
         })
         timings.push(done)
+        if (paceMs > 0) {
+          // Simulate a human dwelling on each photo: prefetch runs ahead.
+          await new Promise((r) => setTimeout(r, paceMs))
+        }
       }
       return timings
     })()`, true)

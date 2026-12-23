@@ -3,10 +3,10 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { useState, useEffect, useRef, useMemo } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
+import { getDisplayUrl } from '../utils/display'
 
 interface ViewerProps {
   selectedImage: ImageItem | null
-  selectedImageUrl: string
   fitMode: FitMode
   customZoomPercent: number
   isPictureMode: boolean
@@ -45,7 +45,6 @@ function getViewerClassName(fitMode: FitMode) {
 
 export default function Viewer({
   selectedImage,
-  selectedImageUrl,
   fitMode,
   customZoomPercent,
   isPictureMode,
@@ -66,6 +65,19 @@ export default function Viewer({
   viewerImageRef,
   tagIndex,
 }: ViewerProps) {
+  // Track the stage size via ResizeObserver so render-time style computation
+  // never has to read layout off a DOM ref mid-render.
+  const [stageSize, setStageSize] = useState<{ width: number; height: number } | undefined>(undefined)
+
+  // The display URL is the fast disk-cached preview whenever it carries enough
+  // pixels for the current fit mode; the full original only when zooming or
+  // format requires it. Decode cost scales with pixels — this choice is what
+  // makes next-photo navigation cheap.
+  const displayUrl = useMemo(
+    () => (selectedImage ? getDisplayUrl(selectedImage, fitMode, customZoomPercent, stageSize) : ''),
+    [selectedImage, fitMode, customZoomPercent, stageSize],
+  )
+
   // `animating` is false on the first frame of a transition (images mount in
   // their START state) then flipped to true on the next frame so CSS animates
   // to the END state.
@@ -73,7 +85,7 @@ export default function Viewer({
   // Natural size of the outgoing image, captured when a transition begins so
   // the outgoing image keeps its own aspect ratio instead of the incoming one.
   const [prevNaturalSize, setPrevNaturalSize] = useState(naturalImageSize)
-  const prevImageUrlRef = useRef(selectedImageUrl)
+  const prevImageUrlRef = useRef(displayUrl)
   // The parent resets naturalImageSize to {0,0} while the next image loads, so
   // keep the last NON-ZERO size to size transition images correctly.
   const lastNaturalSizeRef = useRef(naturalImageSize)
@@ -87,14 +99,10 @@ export default function Viewer({
   // Update ref when URL changes outside of slideshow
   useEffect(() => {
     if (!isSlideshowPlaying || slideshowTransition === 'none') {
-      prevImageUrlRef.current = selectedImageUrl
+      prevImageUrlRef.current = displayUrl
       setPrevNaturalSize(lastNaturalSizeRef.current)
     }
-  }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, naturalImageSize])
-
-  // Track the stage size via ResizeObserver so render-time style computation
-  // never has to read layout off a DOM ref mid-render.
-  const [stageSize, setStageSize] = useState<{ width: number; height: number } | undefined>(undefined)
+  }, [displayUrl, isSlideshowPlaying, slideshowTransition, naturalImageSize])
 
   useEffect(() => {
     const stage = viewerStageRef.current
@@ -113,7 +121,7 @@ export default function Viewer({
   }, [viewerStageRef, selectedImage])
 
   useEffect(() => {
-    if (isSlideshowPlaying && slideshowTransition !== 'none' && selectedImageUrl !== prevImageUrlRef.current) {
+    if (isSlideshowPlaying && slideshowTransition !== 'none' && displayUrl !== prevImageUrlRef.current) {
       // Start transition. naturalImageSize has just been reset to {0,0} for the
       // incoming image, so use the last non-zero size (the OLD image) for the
       // outgoing image. Mount in the START state, then flip to END next frame.
@@ -123,7 +131,7 @@ export default function Viewer({
         requestAnimationFrame(() => setAnimating(true))
       })
       const timer = setTimeout(() => {
-        prevImageUrlRef.current = selectedImageUrl
+        prevImageUrlRef.current = displayUrl
         setAnimating(false)
       }, slideshowTransitionMs)
       return () => {
@@ -131,7 +139,7 @@ export default function Viewer({
         clearTimeout(timer)
       }
     }
-  }, [selectedImageUrl, isSlideshowPlaying, slideshowTransition, slideshowTransitionMs])
+  }, [displayUrl, isSlideshowPlaying, slideshowTransition, slideshowTransitionMs])
   const viewerClassName = `${getViewerClassName(fitMode)}${isPictureMode ? ' viewer-image-picture-mode' : ''}`
   const viewerStageClassName = `viewer-stage viewer-stage-${fitMode}${isPictureMode ? ' viewer-stage-picture-mode' : ''}`
   const viewerCanvasClassName = `viewer-canvas viewer-canvas-${fitMode}${isPictureMode ? ' viewer-canvas-picture-mode' : ''}`
@@ -260,14 +268,14 @@ export default function Viewer({
         aria-live="polite"
       >
         <div className={viewerCanvasClassName}>
-          {isSlideshowPlaying && slideshowTransition !== 'none' && prevImageUrlRef.current && prevImageUrlRef.current !== selectedImageUrl ? (
+          {isSlideshowPlaying && slideshowTransition !== 'none' && prevImageUrlRef.current && prevImageUrlRef.current !== displayUrl ? (
             <>
               {/* Incoming image underneath, always fully visible (the destination). */}
               <img
                 ref={viewerImageRef}
                 className={transitionImageClassName}
                 style={{ ...getTransitionImageStyle(true), ...transitionStyle, opacity: 1 }}
-                src={selectedImageUrl}
+                src={displayUrl}
                 alt={selectedImage.name}
                 draggable={false}
                 decoding="async"
@@ -290,7 +298,7 @@ export default function Viewer({
               ref={viewerImageRef}
               className={viewerClassName}
               style={pictureModeImageStyle}
-              src={selectedImageUrl}
+              src={displayUrl}
               alt={selectedImage.name}
               draggable={false}
               decoding="async"
