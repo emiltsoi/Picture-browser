@@ -10,6 +10,7 @@ function makeDeps(overrides: Partial<ProtocolDeps> = {}): ProtocolDeps {
     scheduleDecode: vi.fn(<T>(_tier: number, run: () => Promise<T>) => run()),
     getThumbnailJpeg: vi.fn(async () => Buffer.from('thumb-jpeg')),
     getPreviewJpeg: vi.fn(async () => Buffer.from('preview-jpeg')),
+    readValidPreview: vi.fn(async () => Buffer.from('preview-jpeg')),
     ...overrides,
   }
 }
@@ -90,7 +91,29 @@ describe('protocol handlers', () => {
       expect(deps.scheduleDecode).toHaveBeenCalledWith(TIER_BACKGROUND, expect.any(Function))
     })
 
-    it('falls back to original bytes when no preview can be produced', async () => {
+    it('waits for generation on a cache miss and serves the fresh preview', async () => {
+      deps.readValidPreview = vi.fn(async () => null)
+
+      const response = await createPbprevHandler(deps)(request(PREV_URL))
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      expect(deps.getPreviewJpeg).toHaveBeenCalledWith('/img/a.jpg')
+      expect(deps.fetchOriginalFile).not.toHaveBeenCalled()
+    })
+
+    it('answers warming traffic for undecodable images with 204, never original bytes', async () => {
+      deps.readValidPreview = vi.fn(async () => null)
+      deps.getPreviewJpeg = vi.fn(async () => null)
+
+      const response = await createPbprevHandler(deps)(request(`${PREV_URL}&bg=2`))
+
+      expect(response.status).toBe(204)
+      expect(deps.fetchOriginalFile).not.toHaveBeenCalled()
+    })
+
+    it('falls back to original bytes for undecodable interactive views', async () => {
+      deps.readValidPreview = vi.fn(async () => null)
       deps.getPreviewJpeg = vi.fn(async () => null)
 
       const response = await createPbprevHandler(deps)(request(PREV_URL))
@@ -101,6 +124,7 @@ describe('protocol handlers', () => {
     })
 
     it('returns 404 when neither preview nor original is available', async () => {
+      deps.readValidPreview = vi.fn(async () => null)
       deps.getPreviewJpeg = vi.fn(async () => null)
       deps.fetchOriginalFile = vi.fn(async () => {
         throw new Error('ENOENT')

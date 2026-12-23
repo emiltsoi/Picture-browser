@@ -12,6 +12,9 @@ export interface ProtocolDeps {
   scheduleDecode: <T>(tier: number, run: () => Promise<T>) => Promise<T>
   getThumbnailJpeg: (filePath: string) => Promise<Buffer>
   getPreviewJpeg: (filePath: string) => Promise<Buffer | null>
+  // Cheap fast path: the cached preview bytes if valid for current file
+  // content, null otherwise (no decoding).
+  readValidPreview: (filePath: string) => Promise<Buffer | null>
 }
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
@@ -66,15 +69,21 @@ export function createPbthumbHandler(deps: ProtocolDeps) {
   }
 }
 
-// Screen-size preview: pbprev://local/?path=<encoded>&v=<mtime>. Falls back
-// to the original bytes when no preview can be produced (undecodable
-// formats), so the renderer always gets something displayable.
+// Screen-size preview: pbprev://local/?path=<encoded>&v=<mtime>.
 //
-// bg=2 marks idle-time warming: speculative work that yields to everything.
+// Cache hit: the preview bytes, immutable-cacheable (the URL's mtime version
+// param means overwritten content is always a new URL). Warming traffic
+// (bg=2) gets no-store responses: it exists only to trigger generation, and
+// caching ~800KB per file in Chromium's HTTP cache as well would double
+// storage and churn out the useful entries.
+//
+// Cache miss: the request waits on generation (deduplicated across
+// concurrent requesters) and falls back to original bytes only when the
+// image is undecodable, so the renderer always gets something displayable.
+//
 // Neighbor prefetch deliberately uses the unmarked interactive URL — it is
 // byte-identical to the display URL so a completed prefetch is a memory
-// cache hit at arrival, and FIFO ordering already protects the image the
-// user is waiting on (requested before any prefetch).
+// cache hit at arrival.
 export function createPbprevHandler(deps: ProtocolDeps) {
   return async (request: Request): Promise<Response> => {
     const url = new URL(request.url)
@@ -84,20 +93,34 @@ export function createPbprevHandler(deps: ProtocolDeps) {
     }
 
     const isWarm = url.searchParams.get('bg') === '2'
-    const jpeg = await deps.scheduleDecode(isWarm ? TIER_BACKGROUND : TIER_INTERACTIVE, () =>
-      deps.getPreviewJpeg(filePath),
-    )
+    const tier = isWarm ? TIER_BACKGROUND : TIER_INTERACTIVE
+
+    // Fast path: valid cached preview needs no decoding at all.
+    const cached = await deps.scheduleDecode(tier, () => deps.readValidPreview(filePath))
+    if (cached) {
+      return new Response(new Uint8Array(cached), {
+        headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
+      })
+    }
+
+    // Miss: wait for generation (deduplicated across concurrent requesters).
+    // Serving original bytes instead was measured to be neutral-to-harmful:
+    // cold-start latency is CPU-contention-bound, and rendering the original
+    // doubles the decode work per image.
+    const jpeg = await deps.scheduleDecode(tier, () => deps.getPreviewJpeg(filePath))
     if (jpeg) {
-      // immutable is safe because the URL carries the file's mtime as a
-      // version param. Warming responses are no-store: their only purpose is
-      // triggering the server-side generation, and caching ~800KB per file
-      // in Chromium's HTTP cache as well would double storage and churn out
-      // the useful entries.
       return new Response(new Uint8Array(jpeg), {
         headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
       })
     }
 
+    // Generation failed (undecodable format). Warming traffic wanted only the
+    // generation — a bare 204 avoids shipping megabytes of originals to a
+    // fire-and-forget fetch; interactive traffic falls back to the original
+    // so the user always gets something displayable.
+    if (isWarm) {
+      return new Response(null, { status: 204 })
+    }
     try {
       return await deps.fetchOriginalFile(filePath)
     } catch {

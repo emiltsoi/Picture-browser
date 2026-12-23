@@ -7,7 +7,7 @@ import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './fil
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg } from './thumbnail-cache.js'
 import { initMetadataCache } from './metadata-cache.js'
-import { cleanupPreviewCache, getPreviewJpeg } from './preview-cache.js'
+import { cleanupPreviewCache, getPreviewJpeg, readValidPreview } from './preview-cache.js'
 import { createScheduler } from './scheduler.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
@@ -181,6 +181,7 @@ app.whenReady().then(() => {
     scheduleDecode,
     getThumbnailJpeg,
     getPreviewJpeg,
+    readValidPreview,
   }
   protocol.handle('pbimg', createPbimgHandler(protocolDeps))
   protocol.handle('pbthumb', createPbthumbHandler(protocolDeps))

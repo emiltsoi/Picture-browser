@@ -88,6 +88,19 @@ export async function cleanupPreviewCache(maxBytes = PREVIEW_CACHE_MAX_BYTES): P
   }
 }
 
+// Reads the cached preview only when it is valid for the file's current
+// content — the cheap fast path (a stat plus a small read, no decoding).
+// Null means either no valid cache entry exists or the file is unreadable.
+export async function readValidPreview(filePath: string): Promise<Buffer | null> {
+  let stats
+  try {
+    stats = await fs.stat(filePath)
+  } catch {
+    return null
+  }
+  return readCachedPreview(getPreviewCacheKey(filePath, stats.mtimeMs, stats.size))
+}
+
 // Concurrent requests for the same file (typically a neighbor prefetch still
 // in flight when the user navigates onto it) share one generation instead of
 // decoding twice.
