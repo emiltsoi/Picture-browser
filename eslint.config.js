@@ -12,6 +12,7 @@ export default tseslint.config(
       'release/**',
       'node_modules/**',
       'coverage/**',
+      'bench-data/**',
       '*.config.js',
     ],
   },
@@ -24,11 +25,18 @@ export default tseslint.config(
       globals: globals.browser,
     },
   },
-  // Electron main/preload run in Node.
+  // Electron main/preload and dev-tooling scripts run in Node.
   {
-    files: ['electron/**/*.{ts,cts}'],
+    files: ['electron/**/*.{ts,cts}', 'scripts/**/*.{js,cjs,mjs,ts}'],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    // Benchmark/tooling scripts are CommonJS by design (run as Electron main).
+    files: ['scripts/**/*.{js,cjs,mjs}'],
+    rules: {
+      '@typescript-eslint/no-require-imports': 'off',
     },
   },
   // React hooks + react-refresh only apply to JSX-capable code.

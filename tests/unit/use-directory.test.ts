@@ -35,6 +35,7 @@ function makeApi(overrides: Partial<NonNullable<typeof window.pictureBrowserAPI>
     pickDirectory: vi.fn(async () => null),
     pickImageFile: vi.fn(async () => null),
     loadDirectory: vi.fn(async () => [] as ImageItem[]),
+    loadMetadata: vi.fn(async () => [] as Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>),
     loadDimensions: vi.fn(async (paths: string[]) =>
       paths.map((path) => ({ path, width: 1920, height: 1080 }))
     ),
@@ -134,9 +135,14 @@ describe('useDirectory', () => {
     expect(result.current.error).toBe('Enter or choose a folder path.')
   })
 
-  it('fills dimensions lazily after the scan resolves', async () => {
+  it('merges streamed metadata (stats and cached dims) into the skeleton scan', async () => {
     const images = [makeImage('/a/1.jpg', false), makeImage('/a/2.jpg', false)]
-    const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+    const api = makeApi({
+      loadDirectory: vi.fn(async () => images),
+      loadMetadata: vi.fn(async (paths: string[]) =>
+        paths.map((path) => ({ path, size: 4096, modifiedTime: 1700000000000, width: 6000, height: 4000 }))
+      ),
+    })
     const { result } = renderHook(() => useDirectory({ api }))
 
     await act(async () => {
@@ -145,15 +151,35 @@ describe('useDirectory', () => {
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
+      await Promise.resolve()
     })
 
-    expect(api.loadDimensions).toHaveBeenCalledWith(['/a/1.jpg', '/a/2.jpg'])
-    expect(result.current.images[0]).toMatchObject({ width: 1920, height: 1080, resolution: 1920 * 1080 })
+    expect(api.loadMetadata).toHaveBeenCalledWith(['/a/1.jpg', '/a/2.jpg'])
+    expect(result.current.images[0]).toMatchObject({
+      size: 4096,
+      modifiedTime: 1700000000000,
+      width: 6000,
+      height: 4000,
+      resolution: 6000 * 4000,
+    })
+    // Cache hits mean no header reads at all.
+    expect(api.loadDimensions).not.toHaveBeenCalled()
   })
 
-  it('skips dimension loading for items that already have them', async () => {
-    const images = [makeImage('/a/1.jpg', true)]
-    const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+  it('falls back to header reads only for files the metadata cache missed', async () => {
+    const images = [makeImage('/a/1.jpg', false), makeImage('/a/2.jpg', false)]
+    const api = makeApi({
+      loadDirectory: vi.fn(async () => images),
+      loadMetadata: vi.fn(async (paths: string[]) =>
+        paths.map((path) => ({
+          path,
+          size: 4096,
+          modifiedTime: 1700000000000,
+          width: path.endsWith('1.jpg') ? 6000 : null,
+          height: path.endsWith('1.jpg') ? 4000 : null,
+        }))
+      ),
+    })
     const { result } = renderHook(() => useDirectory({ api }))
 
     await act(async () => {
@@ -162,8 +188,12 @@ describe('useDirectory', () => {
     await act(async () => {
       await Promise.resolve()
       await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
     })
 
-    expect(api.loadDimensions).not.toHaveBeenCalled()
+    // Only the cache miss goes through the slow header-read path.
+    expect(api.loadDimensions).toHaveBeenCalledWith(['/a/2.jpg'])
+    expect(result.current.images[1]).toMatchObject({ width: 1920, height: 1080, resolution: 1920 * 1080 })
   })
 })

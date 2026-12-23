@@ -8,6 +8,7 @@ declare global {
       pickDirectory: () => Promise<string | null>
       pickImageFile: () => Promise<string | null>
       loadDirectory: (directoryPath: string) => Promise<ImageItem[] | null>
+      loadMetadata: (paths: string[]) => Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>>
       loadDimensions: (paths: string[]) => Promise<Array<{ path: string; width: number | null; height: number | null }>>
       toggleFullscreen: () => Promise<boolean>
       isFullscreen: () => Promise<boolean>

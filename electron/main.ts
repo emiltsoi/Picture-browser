@@ -4,8 +4,9 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { TagIndex } from './types.js'
 import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './file-types.js'
-import { loadImageDimensions, scanDirectory } from './scan.js'
+import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg } from './thumbnail-cache.js'
+import { initMetadataCache } from './metadata-cache.js'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -111,6 +112,7 @@ initialFilePath = findImageFileInArgs(process.argv)
 
 app.whenReady().then(() => {
   void cleanupThumbnailCache()
+  void initMetadataCache()
 
   if (pendingOpenFilePath) {
     initialFilePath = pendingOpenFilePath
@@ -155,6 +157,13 @@ app.whenReady().then(() => {
     } catch {
       return null
     }
+  })
+
+  ipcMain.handle('directory:load-metadata', (_event, paths: string[]) => {
+    if (!Array.isArray(paths)) {
+      return []
+    }
+    return loadMetadata(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
   })
 
   ipcMain.handle('directory:load-dimensions', (_event, paths: string[]) => {

@@ -7,15 +7,73 @@ type Api = NonNullable<typeof window.pictureBrowserAPI>
 
 type IsCurrent = { current: number }
 
-async function fillDimensions(
+// Phase B: stat data plus cache-validated dimensions stream in after the fast
+// skeleton scan. Chunk sizes are large because the main process already
+// concurrency-limits internally; few IPC roundtrips is the point.
+async function fillMetadata(
   api: Api,
   images: ImageItem[],
   requestId: number,
   loadRequestIdRef: IsCurrent,
   setImages: React.Dispatch<React.SetStateAction<ImageItem[]>>,
 ) {
-  const pending = images.filter((image) => image.width === null).map((image) => image.path)
+  const paths = images.map((image) => image.path)
+  const missingDims: string[] = []
 
+  for (let i = 0; i < paths.length; i += METADATA_BATCH) {
+    // A newer directory load superseded this fill — stop quietly.
+    if (requestId !== loadRequestIdRef.current) {
+      return
+    }
+
+    const chunk = paths.slice(i, i + METADATA_BATCH)
+    let results
+    try {
+      results = await api.loadMetadata(chunk)
+    } catch {
+      continue
+    }
+
+    if (requestId !== loadRequestIdRef.current) {
+      return
+    }
+
+    const metaByPath = new Map(results.map((m) => [m.path, m]))
+    for (const meta of results) {
+      if (meta.width === null) {
+        missingDims.push(meta.path)
+      }
+    }
+    setImages((current) =>
+      current.map((item) => {
+        const meta = metaByPath.get(item.path)
+        if (!meta) {
+          return item
+        }
+        return {
+          ...item,
+          size: meta.size,
+          modifiedTime: meta.modifiedTime,
+          width: meta.width,
+          height: meta.height,
+          resolution: meta.width && meta.height ? meta.width * meta.height : null,
+        }
+      }),
+    )
+  }
+
+  // Phase C: header reads for the (few) files the persistent cache missed.
+  // On repeat visits this set is empty and costs nothing.
+  await fillDimensions(api, missingDims, requestId, loadRequestIdRef, setImages)
+}
+
+async function fillDimensions(
+  api: Api,
+  pending: string[],
+  requestId: number,
+  loadRequestIdRef: IsCurrent,
+  setImages: React.Dispatch<React.SetStateAction<ImageItem[]>>,
+) {
   for (let i = 0; i < pending.length; i += DIMENSIONS_BATCH) {
     // A newer directory load superseded this fill — stop quietly.
     if (requestId !== loadRequestIdRef.current) {
@@ -59,8 +117,10 @@ interface UseDirectoryOptions {
   onLoaded?: () => void
 }
 
-// Dimensions arrive in background chunks after the fast stat-only scan so a
-// folder renders immediately; each IPC call covers ~200 files.
+// Metadata (stats + cached dims) streams in large chunks after the skeleton
+// scan renders; header-read dimension fills stay smaller so individual slow
+// files can't hold up a big batch.
+const METADATA_BATCH = 500
 const DIMENSIONS_BATCH = 200
 
 export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
@@ -130,7 +190,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
         setError('No supported images found in this folder.')
       }
 
-      void fillDimensions(api, loadedImages, requestId, loadRequestIdRef, setImages)
+      void fillMetadata(api, loadedImages, requestId, loadRequestIdRef, setImages)
     } catch (loadError) {
       if (requestId !== loadRequestIdRef.current) {
         return

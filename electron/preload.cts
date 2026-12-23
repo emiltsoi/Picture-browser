@@ -6,6 +6,8 @@ const api = {
   pickImageFile: () => ipcRenderer.invoke('file:pick-image') as Promise<string | null>,
   loadDirectory: (directoryPath: string) =>
     ipcRenderer.invoke('directory:load', directoryPath) as Promise<ImageItem[] | null>,
+  loadMetadata: (paths: string[]) =>
+    ipcRenderer.invoke('directory:load-metadata', paths) as Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>>,
   loadDimensions: (paths: string[]) =>
     ipcRenderer.invoke('directory:load-dimensions', paths) as Promise<Array<{ path: string; width: number | null; height: number | null }>>,
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen') as Promise<boolean>,
