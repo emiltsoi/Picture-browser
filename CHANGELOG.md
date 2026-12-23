@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-23
+
+### Added
+- Zooming into detail no longer blanks the viewer: the original preloads in the background and hot-swaps in over the preview when ready
+- Preview cache disk usage is now capped (4GB) with LRU eviction — previously unbounded, potentially tens of gigabytes on large libraries
+- Continuous integration: typecheck, lint, and tests run on every push
+
+### Changed
+- Warming requests for undecodable images no longer stream megabytes of original bytes pointlessly
+
 ## [1.4.0] - 2026-12-23
 
 ### Added
