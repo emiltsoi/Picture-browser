@@ -178,6 +178,10 @@ app.whenReady().then(() => {
   })
 
   // Full-size image: pbimg://local/?path=<encoded absolute path>
+  // This is a deliberate pass-through proxy of file:// — not redundant: in
+  // dev the renderer runs on http://localhost, which may not embed file://
+  // subresources, and custom schemes give uniform caching/referrer behavior
+  // across dev and production. pbthumb/pbprev build on the same foundation.
   protocol.handle('pbimg', async (request) => {
     const filePath = pathFromRequest(request)
     if (!filePath || !isImageFile(filePath)) {

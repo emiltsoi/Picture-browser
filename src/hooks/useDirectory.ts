@@ -7,6 +7,23 @@ type Api = NonNullable<typeof window.pictureBrowserAPI>
 
 type IsCurrent = { current: number }
 
+function computeResolution(width: number | null, height: number | null): number | null {
+  return width && height ? width * height : null
+}
+
+// Applies streamed-in per-file results to the image list, leaving files the
+// batch didn't cover untouched. Shared by the metadata and dimension fills.
+function mergeByPath<T>(
+  current: ImageItem[],
+  byPath: Map<string, T>,
+  apply: (item: ImageItem, result: T) => ImageItem,
+): ImageItem[] {
+  return current.map((item) => {
+    const result = byPath.get(item.path)
+    return result ? apply(item, result) : item
+  })
+}
+
 // Phase B: stat data plus cache-validated dimensions stream in after the fast
 // skeleton scan. Chunk sizes are large because the main process already
 // concurrency-limits internally; few IPC roundtrips is the point.
@@ -30,7 +47,10 @@ async function fillMetadata(
     let results
     try {
       results = await api.loadMetadata(chunk)
-    } catch {
+    } catch (error) {
+      // A dropped batch means stale metadata for those files, not a broken
+      // folder — keep streaming, but leave a trace for debugging.
+      console.warn('Metadata batch failed; some file info may be incomplete:', error)
       continue
     }
 
@@ -49,20 +69,14 @@ async function fillMetadata(
     // each streaming batch would otherwise cause.
     startTransition(() => {
       setImages((current) =>
-        current.map((item) => {
-          const meta = metaByPath.get(item.path)
-          if (!meta) {
-            return item
-          }
-          return {
-            ...item,
-            size: meta.size,
-            modifiedTime: meta.modifiedTime,
-            width: meta.width,
-            height: meta.height,
-            resolution: meta.width && meta.height ? meta.width * meta.height : null,
-          }
-        }),
+        mergeByPath(current, metaByPath, (item, meta) => ({
+          ...item,
+          size: meta.size,
+          modifiedTime: meta.modifiedTime,
+          width: meta.width,
+          height: meta.height,
+          resolution: computeResolution(meta.width, meta.height),
+        })),
       )
     })
   }
@@ -89,7 +103,8 @@ async function fillDimensions(
     let results
     try {
       results = await api.loadDimensions(chunk)
-    } catch {
+    } catch (error) {
+      console.warn('Dimension batch failed; some resolutions may be missing:', error)
       continue
     }
 
@@ -100,18 +115,12 @@ async function fillDimensions(
     const dimsByPath = new Map(results.map((d) => [d.path, d]))
     startTransition(() => {
       setImages((current) =>
-        current.map((item) => {
-          const dims = dimsByPath.get(item.path)
-          if (!dims) {
-            return item
-          }
-          return {
-            ...item,
-            width: dims.width,
-            height: dims.height,
-            resolution: dims.width && dims.height ? dims.width * dims.height : null,
-          }
-        }),
+        mergeByPath(current, dimsByPath, (item, dims) => ({
+          ...item,
+          width: dims.width,
+          height: dims.height,
+          resolution: computeResolution(dims.width, dims.height),
+        })),
       )
     })
   }
