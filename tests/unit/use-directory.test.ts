@@ -111,6 +111,42 @@ describe('useDirectory', () => {
     expect(result.current.images).toEqual([])
   })
 
+  it('preserves the current session when a load fails', async () => {
+    const images = [makeImage('/a/1.jpg'), makeImage('/a/2.jpg')]
+    let failNext = false
+    const api = makeApi({
+      loadDirectory: vi.fn(async () => (failNext ? null : images)),
+    })
+    const { result } = renderHook(() => useDirectory({ api }))
+
+    await act(async () => {
+      await result.current.loadDirectory('/a')
+    })
+    expect(result.current.images).toHaveLength(2)
+
+    // A typo or unplugged drive must not destroy what the user is browsing.
+    failNext = true
+    await act(async () => {
+      await result.current.loadDirectory('/missing')
+    })
+
+    expect(result.current.error).toBe('Directory not found or inaccessible.')
+    expect(result.current.images).toHaveLength(2)
+  })
+
+  it('notifies onLoaded with the path that was loaded', async () => {
+    const images = [makeImage('/a/1.jpg')]
+    const onLoaded = vi.fn()
+    const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+    const { result } = renderHook(() => useDirectory({ api, onLoaded }))
+
+    await act(async () => {
+      await result.current.loadDirectory('/a')
+    })
+
+    expect(onLoaded).toHaveBeenCalledWith('/a')
+  })
+
   it('keeps the selection on the preferred file when given', async () => {
     const images = [makeImage('/a/1.jpg'), makeImage('/a/2.jpg'), makeImage('/a/3.jpg')]
     const api = makeApi({ loadDirectory: vi.fn(async () => images) })

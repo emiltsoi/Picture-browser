@@ -32,6 +32,7 @@ export default function App() {
   const viewerStageRef = useRef<HTMLDivElement | null>(null)
   const viewerImageRef = useRef<HTMLImageElement | null>(null)
   const renderedWidthRef = useRef<number>(0)
+  const lastLoadedPathRef = useRef<string | null>(null)
 
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isPictureMode, setIsPictureMode] = useState(false)
@@ -71,7 +72,15 @@ export default function App() {
     openImageFile,
   } = useDirectory({
     api,
-    onLoaded: () => setSelectedTags(new Set()),
+    // Tag filters are user intent: they survive refreshes of the same folder
+    // (refreshing to pick up new files must not silently drop the filter)
+    // but reset when a genuinely different folder opens.
+    onLoaded: (loadedPath) => {
+      if (loadedPath !== lastLoadedPathRef.current) {
+        setSelectedTags(new Set())
+      }
+      lastLoadedPathRef.current = loadedPath
+    },
   })
 
   useEffect(() => {

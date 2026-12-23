@@ -130,7 +130,7 @@ interface UseDirectoryOptions {
   api: Api | undefined
   // Extra cleanup the caller wants when a directory (re)loads, e.g. clearing
   // tag selections.
-  onLoaded?: () => void
+  onLoaded?: (loadedPath: string) => void
 }
 
 // Metadata (stats + cached dims) streams in large chunks after the skeleton
@@ -188,18 +188,17 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       }
 
       if (loadedImages === null) {
+        // The folder can't be read — but destroying the user's current
+        // session over a typo or an unplugged network drive is worse than
+        // useless. Keep what they have; the banner says what happened.
         setError('Directory not found or inaccessible.')
-        setImages([])
-        setSelectedIndex(0)
-        setTagIndex(null)
-        onLoadedRef.current?.()
         return
       }
 
       setDirectoryPath(pathToLoad)
       setImages(loadedImages)
       setTagIndex(tagData)
-      onLoadedRef.current?.()
+      onLoadedRef.current?.(pathToLoad)
       setSelectedIndex(preferredFilePath ? getSelectedImageIndex(loadedImages, preferredFilePath) : 0)
 
       if (loadedImages.length === 0) {
@@ -211,8 +210,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       if (requestId !== loadRequestIdRef.current) {
         return
       }
-      setImages([])
-      setSelectedIndex(0)
+      // Same principle as the null-result path above: report, don't destroy.
       setError(loadError instanceof Error ? loadError.message : 'Failed to load the directory.')
     } finally {
       if (requestId === loadRequestIdRef.current) {
@@ -253,7 +251,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   // Initial file (launched via file association) + files opened while running.
   useEffect(() => {
     if (!api) {
-      setError('Desktop bridge failed to load. Restart the app after the preload fix is applied.')
+      setError('The desktop bridge failed to initialize. Try restarting the app.')
       return
     }
 
