@@ -135,7 +135,7 @@ export default function App() {
     setSelectedIndex,
   )
 
-  const { selectedImageUrl, naturalImageSize, isImageLoading, onImageLoad, onImageError } = useImageLoader({
+  const { selectedImageUrl, naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError } = useImageLoader({
     selectedImage,
     filteredImages,
     displaySelectedIndex,
@@ -395,6 +395,7 @@ export default function App() {
             picturePan={picturePan}
             naturalImageSize={naturalImageSize}
             isImageLoading={isImageLoading}
+            imageLoadError={imageLoadError}
             isSlideshowPlaying={isSlideshowPlaying}
             slideshowTransition={slideshowConfig.transition}
             slideshowTransitionMs={slideshowConfig.transitionMs}
@@ -412,7 +413,18 @@ export default function App() {
           />
         </section>
       </main>
-      {error ? <div className="error-banner">{error}</div> : null}
+      {error ? (
+        <div className="error-banner" role="alert">
+          <span className="error-banner-text">{error}</span>
+          <button
+            className="error-banner-dismiss"
+            onClick={() => setError('')}
+            aria-label="Dismiss error"
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <HelpDialog isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
       {isTagFilterOpen && tagIndex && (
         <Modal title="Tag Filter" onClose={() => setIsTagFilterOpen(false)}>

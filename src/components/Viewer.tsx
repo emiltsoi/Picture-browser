@@ -13,6 +13,7 @@ interface ViewerProps {
   picturePan: { x: number; y: number }
   naturalImageSize: { width: number; height: number }
   isImageLoading: boolean
+  imageLoadError: boolean
   isSlideshowPlaying: boolean
   slideshowTransition: SlideshowTransition
   slideshowTransitionMs: number
@@ -52,6 +53,7 @@ export default function Viewer({
   picturePan,
   naturalImageSize,
   isImageLoading,
+  imageLoadError,
   isSlideshowPlaying,
   slideshowTransition,
   slideshowTransitionMs,
@@ -326,6 +328,11 @@ export default function Viewer({
                 decoding="async"
               />
             </>
+          ) : imageLoadError ? (
+            <div className="viewer-error" role="alert">
+              <p>Unable to display this image.</p>
+              <p className="viewer-error-detail">The file may be corrupted or in an unsupported format.</p>
+            </div>
           ) : (
             <img
               ref={viewerImageRef}

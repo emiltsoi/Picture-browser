@@ -158,12 +158,17 @@ export default function Sidebar({
           ))}
         </div>
       ) : null}
+      {/* The real list hides during loads: while a new folder scans, the
+          items in it are still the PREVIOUS folder's, and showing them under
+          the skeletons reads as a glitchy duplication. Streaming fill-in
+          happens after isLoading flips false, so nothing is lost. */}
       <div
         ref={listRef}
         className="thumbnail-list"
         style={{
           '--thumbnail-width': `${thumbnailSize.width}px`,
           '--thumbnail-height': `${thumbnailSize.height}px`,
+          visibility: isLoading ? 'hidden' : 'visible',
         } as React.CSSProperties}
         role="list"
         aria-label="Thumbnails"

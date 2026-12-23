@@ -33,6 +33,7 @@ export function useImageLoader({
 }: UseImageLoaderOptions) {
   const [naturalImageSize, setNaturalImageSize] = useState({ width: 0, height: 0 })
   const [isImageLoading, setIsImageLoading] = useState(false)
+  const [imageLoadError, setImageLoadError] = useState(false)
   const preloadedPathsRef = useRef<Set<string>>(new Set())
 
   // The pbimg:// protocol streams the file in the main process, so the URL is
@@ -46,6 +47,7 @@ export function useImageLoader({
   useEffect(() => {
     setNaturalImageSize({ width: 0, height: 0 })
     setIsImageLoading(selectedPath !== null)
+    setImageLoadError(false)
   }, [selectedPath])
 
   // Preload ±PRELOAD_RANGE neighbors within the filtered list so navigation
@@ -73,7 +75,8 @@ export function useImageLoader({
 
   const onImageError = useCallback(() => {
     setIsImageLoading(false)
+    setImageLoadError(true)
   }, [])
 
-  return { selectedImageUrl, naturalImageSize, isImageLoading, onImageLoad, onImageError }
+  return { selectedImageUrl, naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError }
 }

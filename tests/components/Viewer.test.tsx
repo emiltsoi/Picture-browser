@@ -31,6 +31,7 @@ describe('Viewer Component', () => {
     picturePan: { x: 0, y: 0 },
     naturalImageSize: { width: 1920, height: 1080 },
     isImageLoading: false,
+    imageLoadError: false,
     isSlideshowPlaying: false,
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
@@ -46,6 +47,22 @@ describe('Viewer Component', () => {
     viewerImageRef: { current: null },
     tagIndex: null,
   }
+
+  it('shows an error message instead of a broken image when loading fails', () => {
+    const { container } = render(<Viewer {...defaultProps} imageLoadError />)
+
+    expect(container.querySelector('.viewer-error')).toBeInTheDocument()
+    expect(container.textContent).toContain('Unable to display this image')
+    // No broken-image glyph underneath the message.
+    expect(container.querySelector('.viewer-image')).not.toBeInTheDocument()
+  })
+
+  it('renders the image normally when there is no error', () => {
+    const { container } = render(<Viewer {...defaultProps} />)
+
+    expect(container.querySelector('.viewer-error')).not.toBeInTheDocument()
+    expect(container.querySelector('.viewer-image')).toBeInTheDocument()
+  })
 
   it('shows the zoom readout only in custom zoom mode', () => {
     const { container, rerender } = render(<Viewer {...defaultProps} />)
@@ -183,6 +200,7 @@ describe('zoom hot-swap', () => {
     picturePan: { x: 0, y: 0 },
     naturalImageSize: { width: 2560, height: 1707 },
     isImageLoading: false,
+    imageLoadError: false,
     isSlideshowPlaying: false,
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
