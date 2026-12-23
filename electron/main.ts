@@ -111,9 +111,12 @@ app.whenReady().then(() => {
   ipcMain.handle('file:get-initial-path', () => initialFilePath || null)
   ipcMain.handle('app:get-version', () => app.getVersion())
 
-  ipcMain.handle('directory:pick', async () => {
+  ipcMain.handle('directory:pick', async (_event, defaultPath?: unknown) => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
+      // Start where the user already is — re-drilling down from scratch
+      // every time is the kind of friction people remember.
+      ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {}),
     })
 
     if (result.canceled || result.filePaths.length === 0) {
@@ -123,9 +126,10 @@ app.whenReady().then(() => {
     return result.filePaths[0]
   })
 
-  ipcMain.handle('file:pick-image', async () => {
+  ipcMain.handle('file:pick-image', async (_event, defaultPath?: unknown) => {
     const result = await dialog.showOpenDialog({
       properties: ['openFile'],
+      ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {}),
       filters: [
         {
           name: 'Images',

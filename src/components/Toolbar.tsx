@@ -93,6 +93,11 @@ export default function Toolbar({
           className="path-input"
           value={directoryPath}
           onChange={(event) => onDirectoryPathChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              onOpen()
+            }
+          }}
           placeholder="Enter local path or network path, e.g. /home/user/Pictures, /Volumes/server/share, or C:\\Pictures"
         />
         <button className="toolbar-button" onClick={onOpen} disabled={isLoading}>

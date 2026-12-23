@@ -225,7 +225,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       return
     }
 
-    const pickedPath = await api.pickDirectory()
+    const pickedPath = await api.pickDirectory(directoryPathRef.current)
     if (pickedPath) {
       setDirectoryPath(pickedPath)
       await loadDirectory(pickedPath)
@@ -238,7 +238,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       return
     }
 
-    const pickedFile = await api.pickImageFile()
+    const pickedFile = await api.pickImageFile(directoryPathRef.current)
     if (!pickedFile) {
       return
     }

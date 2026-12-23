@@ -5,8 +5,8 @@ import type { ImageItem, TagIndex } from './types'
 declare global {
   interface Window {
     pictureBrowserAPI?: {
-      pickDirectory: () => Promise<string | null>
-      pickImageFile: () => Promise<string | null>
+      pickDirectory: (defaultPath?: string) => Promise<string | null>
+      pickImageFile: (defaultPath?: string) => Promise<string | null>
       loadDirectory: (directoryPath: string) => Promise<ImageItem[] | null>
       loadMetadata: (paths: string[]) => Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>>
       loadDimensions: (paths: string[]) => Promise<Array<{ path: string; width: number | null; height: number | null }>>
