@@ -328,6 +328,60 @@ export default function App() {
     return () => window.removeEventListener('keydown', listener)
   }, [])
 
+  // Native menu actions mirror the in-app controls. Kept behind a ref for
+  // the same reason as the key handler: the subscription binds once while
+  // the dispatch must always see current state.
+  const menuActionRef = useRef<(action: string) => void>(() => {})
+  useEffect(() => {
+    menuActionRef.current = (action: string) => {
+      switch (action) {
+        case 'open-folder':
+          void browseDirectory()
+          return
+        case 'open-file':
+          void openImageFile()
+          return
+        case 'refresh-folder':
+          if (directoryPath) {
+            void loadDirectory(directoryPath, selectedImage?.path)
+          }
+          return
+        case 'toggle-fullscreen':
+          void handleToggleFullscreen()
+          return
+        case 'toggle-picture-mode':
+          void handleTogglePictureMode()
+          return
+        case 'toggle-slideshow':
+          setIsSlideshowPlaying((current) => !current)
+          return
+        case 'show-help':
+          setIsHelpOpen(true)
+          return
+        default:
+          break
+      }
+    }
+  })
+
+  useEffect(() => {
+    return api?.onMenuAction((action) => menuActionRef.current(action))
+  }, [api])
+
+  // The title bar should answer "what am I looking at": current file when
+  // one is open, otherwise the folder, otherwise just the app name.
+  useEffect(() => {
+    const base = 'Picture Browser'
+    if (selectedImage) {
+      document.title = `${selectedImage.name} — ${base}`
+    } else if (directoryPath) {
+      const folderName = directoryPath.split(/[\\/]/).filter(Boolean).pop() ?? directoryPath
+      document.title = `${folderName} — ${base}`
+    } else {
+      document.title = base
+    }
+  }, [selectedImage, directoryPath])
+
   const curatedTags = useMemo(
     () => tagIndex?.curatedTags
       ?? [...new Set(Object.values(tagIndex?.images ?? {}).flatMap((entry) => entry.tags))],

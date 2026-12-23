@@ -10,6 +10,7 @@ import { initMetadataCache } from './metadata-cache.js'
 import { cleanupPreviewCache, getPreviewJpeg, hasPreviewByIdentity, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
 import { createPreviewWarmer } from './warming.js'
 import { DEFAULT_WINDOW_STATE, sanitizeWindowState, type WindowState } from './window-state.js'
+import { installApplicationMenu } from './menu.js'
 import { createScheduler } from './scheduler.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
@@ -140,6 +141,7 @@ if (process.platform === 'darwin') {
 initialFilePath = findImageFileInArgs(process.argv)
 
 app.whenReady().then(() => {
+  installApplicationMenu(() => mainWindow)
   void cleanupThumbnailCache()
   void cleanupPreviewCache()
   void initMetadataCache()

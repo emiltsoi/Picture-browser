@@ -18,6 +18,7 @@ declare global {
       getPathForFile: (file: File) => string
       readTagIndex: (directoryPath: string) => Promise<TagIndex | null>
       onFileOpenedFromAssociation: (callback: (filePath: string) => void) => () => void
+      onMenuAction: (callback: (action: string) => void) => () => void
     }
   }
 }
