@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-23
+
+### Added
+- Screen-size preview cache: 2560px JPEG renditions, disk-cached per file content, used for fit-mode browsing — measured ~6x cheaper decode than full originals. Originals are still used automatically for animated images, SVG, actual-size view, deep zoom, extreme-aspect images, and images small enough not to need a preview
+- Neighbor prefetching (±2 images) through the preview cache, so navigating onto a prefetched image is typically instant
+- Idle-time background preview warming, ordered by distance from the current position — albums quietly become fast while you browse
+- Priority-aware decode scheduler in the main process: the image being viewed always preempts thumbnail and warming work
+- Persistent metadata cache: image dimensions survive restarts, so resolution sorting is correct within milliseconds of opening a repeat-visited folder
+- Benchmark harnesses (`scripts/bench/`) with a synthetic 1000-image 24MP dataset for repeatable performance measurement
+
+### Changed
+- Directory loading is now streaming: the file list appears immediately after readdir while stats and dimensions fill in progressively
+- Scan stats are gathered at high concurrency instead of serialized batches of 20 — large difference on network shares
+- Thumbnails are generated at one canonical size regardless of the UI size selection — changing thumbnail size no longer regenerates the cache
+- Name sorting reuses a single collator — measured 21x faster per comparison pass
+
+### Performance
+Measured on a 1000-image album of 24MP JPEGs (end-to-end, real application):
+- Next-photo navigation: 188ms → 10ms mean (225ms → 9ms p50)
+- Resolution sort correct after opening a folder: 508ms → 10.4ms
+- 1000-item name sort: 4.3ms → 0.2ms
+
 ## [1.3.0] - 2026-12-23
 
 ### Added
