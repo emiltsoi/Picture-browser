@@ -8,6 +8,7 @@ import {
   getClampedPicturePan,
   getDisplayZoomPercent,
 } from '../utils/zoom'
+import { createWheelAccumulator } from '../utils/wheel'
 
 interface UseViewerTransformOptions {
   isPictureMode: boolean
@@ -53,6 +54,7 @@ export function useViewerTransform({
     initialDistance: 0,
     initialZoom: 100,
   })
+  const wheelAccumulatorRef = useRef(createWheelAccumulator())
 
   const getCurrentClampedPicturePan = useCallback(
     (nextPanX: number, nextPanY: number) =>
@@ -102,18 +104,16 @@ export function useViewerTransform({
       return
     }
 
-    if (Math.abs(event.deltaY) < 8) {
-      return
-    }
-
     event.preventDefault()
 
-    if (event.deltaY > 0) {
+    // Gestures, not events: one navigation per accumulated threshold, so a
+    // trackpad flick is one flip while a fast clicky wheel still flies.
+    const direction = wheelAccumulatorRef.current.push(event.deltaY, event.timeStamp)
+    if (direction > 0) {
       onNavigateNext()
-      return
+    } else if (direction < 0) {
+      onNavigatePrev()
     }
-
-    onNavigatePrev()
   }
 
   function handleViewerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
