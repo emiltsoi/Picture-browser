@@ -43,7 +43,7 @@ export function usePreviewWarmer(images: ImageItem[], selectedIndex: number | nu
         }
         requestedRef.current.add(image.path)
         inFlight = true
-        fetch(`${getPreviewUrl(image.path, image.modifiedTime)}&bg=2`, { mode: 'no-cors' })
+        fetch(`${getPreviewUrl(image.path, image.modifiedTime, image.size)}&bg=2`, { mode: 'no-cors' })
           .catch(() => {})
           .finally(() => {
             inFlight = false

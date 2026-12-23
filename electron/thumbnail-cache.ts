@@ -31,6 +31,13 @@ export async function getThumbnailJpeg(filePath: string): Promise<Buffer> {
   return jpeg
 }
 
+// Cache read keyed by scan-observed content identity (mtime + size carried in
+// the request URL): zero filesystem roundtrips on the original — on network
+// drives a full RTT saved per thumbnail served.
+export function readThumbnailByIdentity(filePath: string, mtime: number, size: number): Promise<Buffer | null> {
+  return readCachedThumbnail(getThumbnailCacheKey(filePath, mtime, size))
+}
+
 export function getThumbnailCacheDir() {
   return path.join(app.getPath('userData'), 'thumbs')
 }

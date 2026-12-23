@@ -15,7 +15,7 @@ function getPreloadUrl(image: ImageItem): string {
   // Must be byte-identical to the display URL: Chromium's memory cache keys on
   // the full URL, so a prefetch marked any differently would never produce a
   // cache hit when the user navigates onto the image.
-  return getPreviewUrl(image.path, image.modifiedTime)
+  return getPreviewUrl(image.path, image.modifiedTime, image.size)
 }
 
 interface UseImageLoaderOptions {

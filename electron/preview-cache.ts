@@ -94,6 +94,15 @@ export async function cleanupPreviewCache(maxBytes = PREVIEW_CACHE_MAX_BYTES): P
   }
 }
 
+// Cache read keyed by scan-observed content identity rather than live file
+// state: zero filesystem roundtrips on the original, which on network drives
+// is a full RTT saved per image displayed, prefetched, or warmed. The identity
+// comes from the URL the renderer built from its scan data, so a file changed
+// since the scan simply misses and falls through to the stat-based path.
+export function readPreviewByIdentity(filePath: string, mtime: number, size: number): Promise<Buffer | null> {
+  return readCachedPreview(getPreviewCacheKey(filePath, mtime, size))
+}
+
 // Reads the cached preview only when it is valid for the file's current
 // content — the cheap fast path (a stat plus a small read, no decoding).
 // Null means either no valid cache entry exists or the file is unreadable.

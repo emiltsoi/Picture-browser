@@ -87,8 +87,8 @@ describe('shouldUseOriginal', () => {
 
 describe('getDisplayUrl', () => {
   it('returns a preview URL when the preview is sufficient', () => {
-    expect(getDisplayUrl(makeImage(), 'fit-screen', 100, { width: 1920, height: 1080 })).toBe(
-      `pbprev://local/?path=${encodeURIComponent('/img/photo.jpg')}`,
+    expect(getDisplayUrl(makeImage({ modifiedTime: 12345 }), 'fit-screen', 100, { width: 1920, height: 1080 })).toBe(
+      `pbprev://local/?path=${encodeURIComponent('/img/photo.jpg')}&v=12345&sz=10000000`,
     )
   })
 

@@ -88,7 +88,7 @@ export function getDisplayUrl(
 ): string {
   return shouldUseOriginal(image, fitMode, customZoomPercent, stageSize)
     ? getImageFileUrl(image.path)
-    : getPreviewUrl(image.path, image.modifiedTime)
+    : getPreviewUrl(image.path, image.modifiedTime, image.size)
 }
 
 function pathParam(url: string): string | null {

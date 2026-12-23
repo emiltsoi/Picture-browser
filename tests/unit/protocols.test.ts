@@ -11,6 +11,8 @@ function makeDeps(overrides: Partial<ProtocolDeps> = {}): ProtocolDeps {
     getThumbnailJpeg: vi.fn(async () => Buffer.from('thumb-jpeg')),
     getPreviewJpeg: vi.fn(async () => Buffer.from('preview-jpeg')),
     readValidPreview: vi.fn(async () => Buffer.from('preview-jpeg')),
+    readThumbnailByIdentity: vi.fn(async () => null),
+    readPreviewByIdentity: vi.fn(async () => null),
     ...overrides,
   }
 }
@@ -71,6 +73,30 @@ describe('protocol handlers', () => {
         throw new Error('undecodable')
       })
       expect((await createPbthumbHandler(deps)(request(THUMB_URL))).status).toBe(404)
+    })
+
+    it('serves identity-keyed cache hits without ever generating', async () => {
+      deps.readThumbnailByIdentity = vi.fn(async () => Buffer.from('identity-thumb'))
+      const url = `pbthumb://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123&sz=456`
+
+      const response = await createPbthumbHandler(deps)(request(url))
+
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('identity-thumb')
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      expect(deps.readThumbnailByIdentity).toHaveBeenCalledWith('/img/a.jpg', 123, 456)
+      expect(deps.getThumbnailJpeg).not.toHaveBeenCalled()
+    })
+
+    it('falls through to generation when the identity-keyed read misses', async () => {
+      deps.readThumbnailByIdentity = vi.fn(async () => null)
+      const url = `pbthumb://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123&sz=456`
+
+      const response = await createPbthumbHandler(deps)(request(url))
+
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('thumb-jpeg')
+      expect(deps.getThumbnailJpeg).toHaveBeenCalled()
     })
   })
 
@@ -137,6 +163,53 @@ describe('protocol handlers', () => {
       const url = `pbprev://local/?path=${encodeURIComponent('/docs/evil.exe')}`
       expect((await createPbprevHandler(deps)(request(url))).status).toBe(404)
       expect(deps.scheduleDecode).not.toHaveBeenCalled()
+    })
+
+    it('serves identity-keyed cache hits with zero filesystem validation', async () => {
+      deps.readPreviewByIdentity = vi.fn(async () => Buffer.from('identity-preview'))
+      const url = `pbprev://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123&sz=456`
+
+      const response = await createPbprevHandler(deps)(request(url))
+
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('identity-preview')
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      expect(deps.readPreviewByIdentity).toHaveBeenCalledWith('/img/a.jpg', 123, 456)
+      // Zero-roundtrip means exactly that: no stat-based validation at all.
+      expect(deps.readValidPreview).not.toHaveBeenCalled()
+      expect(deps.getPreviewJpeg).not.toHaveBeenCalled()
+    })
+
+    it('identity-keyed hits still honor warming no-store semantics', async () => {
+      deps.readPreviewByIdentity = vi.fn(async () => Buffer.from('identity-preview'))
+      const url = `pbprev://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123&sz=456&bg=2`
+
+      const response = await createPbprevHandler(deps)(request(url))
+
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(deps.scheduleDecode).toHaveBeenCalledWith(TIER_BACKGROUND, expect.any(Function))
+    })
+
+    it('goes straight to generation when the identity-keyed read misses', async () => {
+      deps.readPreviewByIdentity = vi.fn(async () => null)
+      const url = `pbprev://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123&sz=456`
+
+      const response = await createPbprevHandler(deps)(request(url))
+
+      expect(response.status).toBe(200)
+      expect(deps.getPreviewJpeg).toHaveBeenCalled()
+      // The stat-based read is redundant here — generation stats internally.
+      expect(deps.readValidPreview).not.toHaveBeenCalled()
+    })
+
+    it('uses the stat-based fast path for unversioned legacy URLs', async () => {
+      const url = `pbprev://local/?path=${encodeURIComponent('/img/a.jpg')}`
+
+      const response = await createPbprevHandler(deps)(request(url))
+
+      expect(response.status).toBe(200)
+      expect(deps.readValidPreview).toHaveBeenCalled()
+      expect(deps.readPreviewByIdentity).not.toHaveBeenCalled()
     })
   })
 })

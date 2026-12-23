@@ -15,6 +15,14 @@ export interface ProtocolDeps {
   // Cheap fast path: the cached preview bytes if valid for current file
   // content, null otherwise (no decoding).
   readValidPreview: (filePath: string) => Promise<Buffer | null>
+  // Zero-roundtrip fast paths: cache reads keyed by the scan-observed content
+  // identity carried in the request URL — no filesystem access to the original
+  // at all. On network drives a stat is a full RTT, so these skip the latency
+  // tax on every image served. Null when nothing is cached for that identity
+  // (including the file having changed since the scan — the caller then falls
+  // through to the stat-based path, which regenerates and self-corrects).
+  readThumbnailByIdentity: (filePath: string, mtime: number, size: number) => Promise<Buffer | null>
+  readPreviewByIdentity: (filePath: string, mtime: number, size: number) => Promise<Buffer | null>
 }
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
@@ -47,13 +55,28 @@ export function createPbimgHandler(deps: ProtocolDeps) {
   }
 }
 
-// Thumbnail: pbthumb://local/?path=<encoded>&v=<mtime>. Canonical-sized in
-// the cache; the renderer scales with CSS.
+// Thumbnail: pbthumb://local/?path=<encoded>&v=<mtime>&sz=<size>. Canonical-sized
+// in the cache; the renderer scales with CSS.
 export function createPbthumbHandler(deps: ProtocolDeps) {
   return async (request: Request): Promise<Response> => {
-    const filePath = pathFromRequest(request)
+    const url = new URL(request.url)
+    const filePath = url.searchParams.get('path') ?? ''
     if (!filePath || !deps.isImageFile(filePath)) {
       return notFound()
+    }
+
+    // Zero-roundtrip fast path: the scan-observed identity rides in the URL,
+    // so a cache hit needs no filesystem access to the original — a full RTT
+    // saved per thumbnail on network drives.
+    const mtime = Number(url.searchParams.get('v'))
+    const size = Number(url.searchParams.get('sz'))
+    if (mtime > 0 && size > 0) {
+      const hit = await deps.scheduleDecode(TIER_VISIBLE, () => deps.readThumbnailByIdentity(filePath, mtime, size))
+      if (hit) {
+        return new Response(new Uint8Array(hit), {
+          headers: { 'content-type': 'image/jpeg', 'cache-control': IMMUTABLE_CACHE },
+        })
+      }
     }
 
     try {
@@ -95,12 +118,28 @@ export function createPbprevHandler(deps: ProtocolDeps) {
     const isWarm = url.searchParams.get('bg') === '2'
     const tier = isWarm ? TIER_BACKGROUND : TIER_INTERACTIVE
 
-    // Fast path: valid cached preview needs no decoding at all.
-    const cached = await deps.scheduleDecode(tier, () => deps.readValidPreview(filePath))
-    if (cached) {
-      return new Response(new Uint8Array(cached), {
-        headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
-      })
+    // Zero-roundtrip fast path: the scan-observed identity rides in the URL,
+    // so a cache hit needs no filesystem access to the original — a full RTT
+    // saved per image on network drives, for display, prefetch, and warming
+    // traffic alike. A miss falls through to generation, which stats the file
+    // anyway and thereby self-corrects for content changed since the scan.
+    const mtime = Number(url.searchParams.get('v'))
+    const size = Number(url.searchParams.get('sz'))
+    if (mtime > 0 && size > 0) {
+      const hit = await deps.scheduleDecode(tier, () => deps.readPreviewByIdentity(filePath, mtime, size))
+      if (hit) {
+        return new Response(new Uint8Array(hit), {
+          headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
+        })
+      }
+    } else {
+      // Legacy unversioned URLs: validate against live file state instead.
+      const cached = await deps.scheduleDecode(tier, () => deps.readValidPreview(filePath))
+      if (cached) {
+        return new Response(new Uint8Array(cached), {
+          headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
+        })
+      }
     }
 
     // Miss: wait for generation (deduplicated across concurrent requesters).

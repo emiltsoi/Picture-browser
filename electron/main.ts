@@ -5,9 +5,9 @@ import { pathToFileURL } from 'node:url'
 import type { TagIndex } from './types.js'
 import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './file-types.js'
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
-import { cleanupThumbnailCache, getThumbnailJpeg } from './thumbnail-cache.js'
+import { cleanupThumbnailCache, getThumbnailJpeg, readThumbnailByIdentity } from './thumbnail-cache.js'
 import { initMetadataCache } from './metadata-cache.js'
-import { cleanupPreviewCache, getPreviewJpeg, readValidPreview } from './preview-cache.js'
+import { cleanupPreviewCache, getPreviewJpeg, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
 import { createScheduler } from './scheduler.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
@@ -182,6 +182,8 @@ app.whenReady().then(() => {
     getThumbnailJpeg,
     getPreviewJpeg,
     readValidPreview,
+    readThumbnailByIdentity,
+    readPreviewByIdentity,
   }
   protocol.handle('pbimg', createPbimgHandler(protocolDeps))
   protocol.handle('pbthumb', createPbthumbHandler(protocolDeps))

@@ -10,16 +10,21 @@ export function getImageFileUrl(filePath: string): string {
 // Thumbnails are canonical-sized server-side (see electron/thumbnail-cache.ts),
 // so the URL carries no dimensions: switching thumbnail size in the UI only
 // changes CSS scaling and never invalidates memory or disk caches.
+//
+// The v/sz params carry the scan-observed content identity (mtime + size).
+// They make the URL content-addressed — immutable caching is safe because
+// overwritten content means a new URL — and they let the main process serve
+// cache hits without touching the original file at all: zero filesystem
+// roundtrips per image, which is the difference between instant and laggy
+// browsing on high-latency network drives.
 export function getThumbnailUrl(image: ImageItem): string {
-  return `pbthumb://local/?path=${encodeURIComponent(image.path)}&v=${image.modifiedTime}`
+  return `pbthumb://local/?path=${encodeURIComponent(image.path)}&v=${image.modifiedTime}&sz=${image.size}`
 }
 
 // Screen-size preview served by the main process (see electron/preview-cache.ts).
 // Falls back to original bytes server-side when no preview can be produced.
-// The modifiedTime version param makes the URL content-addressed, which is
-// what allows the main process to mark responses immutable: a file overwrite
-// changes the mtime, hence the URL, hence never serves a stale cache entry.
-export function getPreviewUrl(filePath: string, modifiedTime?: number): string {
+export function getPreviewUrl(filePath: string, modifiedTime?: number, size?: number): string {
   const version = modifiedTime ? `&v=${modifiedTime}` : ''
-  return `pbprev://local/?path=${encodeURIComponent(filePath)}${version}`
+  const sizeParam = size ? `&sz=${size}` : ''
+  return `pbprev://local/?path=${encodeURIComponent(filePath)}${version}${sizeParam}`
 }
