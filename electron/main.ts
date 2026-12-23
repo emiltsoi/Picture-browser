@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
-import { promises as fs, readFileSync } from 'node:fs'
+import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { TagIndex } from './types.js'
@@ -81,9 +81,13 @@ function createWindow() {
       y: bounds.y,
       isMaximized: mainWindow.isMaximized(),
     }
-    void fs.mkdir(app.getPath('userData'), { recursive: true })
-      .then(() => fs.writeFile(getWindowStatePath(), JSON.stringify(state)))
-      .catch(() => {})
+    // Synchronous on purpose: window-all-closed quits the app immediately
+    // after this handler, and an async write never completes before exit.
+    try {
+      writeFileSync(getWindowStatePath(), JSON.stringify(state))
+    } catch {
+      // A failed preference write must never prevent the app from closing.
+    }
   })
 
   mainWindow.on('closed', () => {
