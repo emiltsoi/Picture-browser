@@ -11,6 +11,7 @@ export type ImageItem = {
   resolution: number | null
   mimeType: string
   isAnimated: boolean
+  metadataPending?: boolean
 }
 
 export type TagIndex = {

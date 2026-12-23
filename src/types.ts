@@ -12,6 +12,7 @@ export type ImageItem = {
   resolution: number | null
   mimeType: string
   isAnimated: boolean
+  metadataPending?: boolean
 }
 
 export type SlideshowOrder = 'forward' | 'reverse' | 'shuffle'

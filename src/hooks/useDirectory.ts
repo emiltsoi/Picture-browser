@@ -76,6 +76,7 @@ async function fillMetadata(
           width: meta.width,
           height: meta.height,
           resolution: computeResolution(meta.width, meta.height),
+          metadataPending: false,
         })),
       )
     })

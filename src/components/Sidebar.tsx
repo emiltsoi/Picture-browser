@@ -53,8 +53,19 @@ const ThumbnailItem = memo(function ThumbnailItem({
       <img className="thumbnail-image" src={thumbnailUrl} alt={image.name} loading="lazy" />
       <div className="thumbnail-meta">
         <strong>{image.name}</strong>
-        <span>{formatResolution(image)}</span>
-        <span>{formatFileSize(image.size)}</span>
+        {image.metadataPending ? (
+          // Streaming feedback: shimmer lines say "loading" — rendering
+          // "0 B" / "Unknown" here would be lying about the file.
+          <>
+            <span className="skeleton skeleton-text-sm" aria-hidden="true" />
+            <span className="skeleton skeleton-text-sm" aria-hidden="true" />
+          </>
+        ) : (
+          <>
+            <span>{formatResolution(image)}</span>
+            <span>{formatFileSize(image.size)}</span>
+          </>
+        )}
         {tags.length > 0 && (
           <div className="thumbnail-tags">
             {tags.slice(0, 3).map((tag) => (

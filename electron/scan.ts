@@ -87,6 +87,7 @@ export async function scanDirectory(directoryPath: string) {
       resolution: null,
       mimeType: getMimeType(extension),
       isAnimated: extension === '.gif' || extension === '.webp',
+      metadataPending: true,
     })
   }
 
