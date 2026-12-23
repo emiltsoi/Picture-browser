@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
 import { getDisplayUrl, isPreviewToOriginalUpgrade } from '../utils/display'
+import { getTagEntry } from '../utils/tags'
 
 interface ViewerProps {
   selectedImage: ImageItem | null
@@ -383,8 +384,7 @@ export default function Viewer({
         <div>{formatDate(selectedImage.modifiedTime)}</div>
         <div>{selectedImage.isAnimated ? 'Animated' : 'Static'}</div>
         {tagIndex && (() => {
-          const imageName = selectedImage.name.replace(/\.[^/.]+$/, '')
-          const tagEntry = tagIndex.images[imageName]
+          const tagEntry = getTagEntry(tagIndex.images, selectedImage.name)
           const tags = tagEntry?.tags ?? []
           if (tags.length === 0) return null
           return (

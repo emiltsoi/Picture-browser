@@ -1,6 +1,7 @@
 import type { ImageItem, TagIndex } from '../types'
 import { memo, useEffect, useRef, useState } from 'react'
 import { formatFileSize, formatResolution } from '../utils/format'
+import { getTagEntry } from '../utils/tags'
 import { getThumbnailUrl } from '../utils/urls'
 
 // Card height is pinned in CSS to the thumbnail height plus 8px padding top
@@ -37,8 +38,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
   onSelect,
   tagIndex,
 }: ThumbnailItemProps) {
-  const imageName = image.name.replace(/\.[^/.]+$/, '')
-  const tagEntry = tagIndex?.images[imageName]
+  const tagEntry = getTagEntry(tagIndex?.images, image.name)
   const tags = tagEntry?.tags ?? []
 
   return (
@@ -112,7 +112,7 @@ export default function Sidebar({
     if (!list || selectedIndex < 0) return
     const card = list.querySelector<HTMLElement>('.thumbnail-card-selected')
     if (card) {
-      card.scrollIntoView({ block: 'center', inline: 'nearest' })
+      card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
     const itemTop = selectedIndex * rowStep

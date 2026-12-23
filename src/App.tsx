@@ -14,6 +14,7 @@ import { usePreviewWarmer } from './hooks/usePreviewWarmer'
 import { useSlideshow } from './hooks/useSlideshow'
 import { useViewerTransform } from './hooks/useViewerTransform'
 import { classifyDroppedPath } from './utils/drop'
+import { getTagEntry } from './utils/tags'
 import { getEscapeAction } from './utils/escape'
 import { getDisplaySelectedIndex } from './utils/image'
 import { sortImages } from './utils/sort'
@@ -106,8 +107,7 @@ export default function App() {
     const selectedTagsArray = Array.from(selectedTags)
 
     return sortedImages.filter((image) => {
-      const imageName = image.name.replace(/\.[^/.]+$/, '')
-      const tagEntry = tagIndex.images?.[imageName]
+      const tagEntry = getTagEntry(tagIndex.images, image.name)
 
       if (!tagEntry) {
         return false
@@ -378,6 +378,7 @@ export default function App() {
         onShowHelp={() => setIsHelpOpen(true)}
         onShowSlideshowConfig={() => setIsSlideshowConfigOpen(true)}
         hasTagIndex={tagIndex !== null}
+        activeTagCount={selectedTags.size}
         onShowTagFilter={() => setIsTagFilterOpen(true)}
         isLoading={isLoading}
         hasSelectedImage={!!selectedImage}

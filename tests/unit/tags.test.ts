@@ -1,0 +1,32 @@
+import { describe, it, expect } from 'vitest'
+import { getTagEntry } from '../../src/utils/tags'
+
+const images = {
+  // Legacy extensionless key — shared by variants of the same picture.
+  'photo': { tags: ['shared'] },
+  // Exact filename key — a file with its own distinct entry.
+  'portrait.jpg': { tags: ['distinct'] },
+  'portrait': { tags: ['fallback-should-not-win'] },
+}
+
+describe('getTagEntry', () => {
+  it('finds entries by exact filename first', () => {
+    expect(getTagEntry(images, 'portrait.jpg')?.tags).toEqual(['distinct'])
+  })
+
+  it('falls back to the extensionless basename', () => {
+    expect(getTagEntry(images, 'photo.jpg')?.tags).toEqual(['shared'])
+    expect(getTagEntry(images, 'photo.png')?.tags).toEqual(['shared'])
+  })
+
+  it('exact match beats the extensionless fallback when both exist', () => {
+    // portrait.jpg must not inherit the 'portrait' entry — that is the
+    // collision this helper exists to prevent.
+    expect(getTagEntry(images, 'portrait.jpg')?.tags).not.toEqual(['fallback-should-not-win'])
+  })
+
+  it('returns undefined for unknown files and missing indexes', () => {
+    expect(getTagEntry(images, 'missing.jpg')).toBeUndefined()
+    expect(getTagEntry(undefined, 'photo.jpg')).toBeUndefined()
+  })
+})

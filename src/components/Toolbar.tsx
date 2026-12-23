@@ -30,6 +30,7 @@ interface ToolbarProps {
   onShowHelp: () => void
   onShowSlideshowConfig: () => void
   hasTagIndex: boolean
+  activeTagCount: number
   onShowTagFilter: () => void
   isLoading: boolean
   hasSelectedImage: boolean
@@ -75,6 +76,7 @@ export default function Toolbar({
   onShowHelp,
   onShowSlideshowConfig,
   hasTagIndex,
+  activeTagCount,
   onShowTagFilter,
   isLoading,
   hasSelectedImage,
@@ -186,8 +188,12 @@ export default function Toolbar({
         <div className="toolbar-separator" />
         <div className="toolbar-group">
           {hasTagIndex && (
-            <button className="toolbar-button toolbar-button-secondary" onClick={onShowTagFilter}>
-              Tags
+            <button
+              className={`toolbar-button toolbar-button-secondary${activeTagCount > 0 ? ' toolbar-button-active' : ''}`}
+              onClick={onShowTagFilter}
+              title={activeTagCount > 0 ? `Filtering by ${activeTagCount} tag${activeTagCount === 1 ? '' : 's'}` : 'Filter by tags'}
+            >
+              {activeTagCount > 0 ? `Tags (${activeTagCount})` : 'Tags'}
             </button>
           )}
           <button className="toolbar-button toolbar-button-secondary" onClick={onShowSlideshowConfig}>
