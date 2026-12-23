@@ -40,6 +40,54 @@ export async function writeCachedPreview(cacheKey: string, jpeg: Buffer): Promis
   }
 }
 
+// Unlike thumbnails (small, ~15KB), previews run ~800KB each — an unbounded
+// cache would consume tens of gigabytes on a large library. Eviction is
+// size-capped LRU by file mtime: entries are only ever read when valid for
+// the current file content, so recency of the cache file write is a good
+// enough proxy for usefulness, and a full rescan regenerates anything lost.
+export const PREVIEW_CACHE_MAX_BYTES = 4 * 1024 * 1024 * 1024
+
+export async function cleanupPreviewCache(maxBytes = PREVIEW_CACHE_MAX_BYTES): Promise<void> {
+  let entries: string[]
+  const cacheDir = getPreviewCacheDir()
+  try {
+    entries = await fs.readdir(cacheDir)
+  } catch {
+    return // Cache directory may not exist yet.
+  }
+
+  const files: Array<{ path: string; mtimeMs: number; size: number }> = []
+  let totalBytes = 0
+  for (const entry of entries) {
+    try {
+      const entryPath = path.join(cacheDir, entry)
+      const stats = await fs.stat(entryPath)
+      files.push({ path: entryPath, mtimeMs: stats.mtimeMs, size: stats.size })
+      totalBytes += stats.size
+    } catch {
+      // Entry vanished or is unreadable — skip it.
+    }
+  }
+
+  if (totalBytes <= maxBytes) {
+    return
+  }
+
+  // Oldest first: evict until the cache fits the budget.
+  files.sort((a, b) => a.mtimeMs - b.mtimeMs)
+  for (const file of files) {
+    if (totalBytes <= maxBytes) {
+      break
+    }
+    try {
+      await fs.unlink(file.path)
+      totalBytes -= file.size
+    } catch {
+      // Already gone — fine.
+    }
+  }
+}
+
 // Concurrent requests for the same file (typically a neighbor prefetch still
 // in flight when the user navigates onto it) share one generation instead of
 // decoding twice.

@@ -7,7 +7,7 @@ import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './fil
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg } from './thumbnail-cache.js'
 import { initMetadataCache } from './metadata-cache.js'
-import { getPreviewJpeg } from './preview-cache.js'
+import { cleanupPreviewCache, getPreviewJpeg } from './preview-cache.js'
 import { createScheduler, TIER_INTERACTIVE, TIER_VISIBLE, TIER_BACKGROUND } from './scheduler.js'
 
 let mainWindow: BrowserWindow | null = null
@@ -101,6 +101,7 @@ initialFilePath = findImageFileInArgs(process.argv)
 
 app.whenReady().then(() => {
   void cleanupThumbnailCache()
+  void cleanupPreviewCache()
   void initMetadataCache()
 
   if (pendingOpenFilePath) {

@@ -4,6 +4,7 @@ import { app, nativeImage } from 'electron'
 import path from 'node:path'
 import {
   PREVIEW_LONG_EDGE,
+  cleanupPreviewCache,
   getPreviewCacheDir,
   getPreviewCacheKey,
   getPreviewJpeg,
@@ -30,6 +31,8 @@ vi.mock('node:fs', async (importOriginal) => {
     readFile: vi.fn(),
     writeFile: vi.fn(),
     mkdir: vi.fn(),
+    readdir: vi.fn(),
+    unlink: vi.fn(),
   }
   return {
     ...actual,
@@ -133,6 +136,81 @@ describe('preview cache', () => {
       mockCreateThumbnailFromPath.mockResolvedValue({ isEmpty: () => true, toJPEG: vi.fn() } as never)
 
       await expect(getPreviewJpeg('/img/empty.svg')).resolves.toBeNull()
+    })
+  })
+
+  describe('cleanupPreviewCache', () => {
+    function mockCacheDir(files: Array<{ name: string; mtimeMs: number; size: number }>) {
+      mockFs.readdir.mockResolvedValue(files.map((f) => f.name) as never)
+      mockFs.stat.mockImplementation((entryPath: unknown) => {
+        const name = String(entryPath).split(/[\\/]/).pop()
+        const file = files.find((f) => f.name === name)
+        return Promise.resolve({ mtimeMs: file?.mtimeMs ?? 0, size: file?.size ?? 0 } as never)
+      })
+      mockFs.unlink.mockResolvedValue(undefined)
+    }
+
+    it('does nothing when the cache directory does not exist', async () => {
+      mockFs.readdir.mockRejectedValue(new Error('ENOENT'))
+
+      await expect(cleanupPreviewCache(100)).resolves.toBeUndefined()
+      expect(mockFs.unlink).not.toHaveBeenCalled()
+    })
+
+    it('keeps everything when total size is under the cap', async () => {
+      mockCacheDir([
+        { name: 'a.jpg', mtimeMs: 1000, size: 40 },
+        { name: 'b.jpg', mtimeMs: 2000, size: 40 },
+      ])
+
+      await cleanupPreviewCache(100)
+
+      expect(mockFs.unlink).not.toHaveBeenCalled()
+    })
+
+    it('evicts oldest entries first until the cache fits the budget', async () => {
+      mockCacheDir([
+        { name: 'oldest.jpg', mtimeMs: 1000, size: 40 },
+        { name: 'middle.jpg', mtimeMs: 2000, size: 40 },
+        { name: 'newest.jpg', mtimeMs: 3000, size: 40 },
+      ])
+
+      // Total is 120; budget 80 → exactly the oldest 40 bytes must go.
+      await cleanupPreviewCache(80)
+
+      const unlinked = mockFs.unlink.mock.calls.map((call) => String(call[0]))
+      expect(unlinked).toHaveLength(1)
+      expect(unlinked[0]).toContain('oldest.jpg')
+    })
+
+    it('evicts multiple entries when needed and stops as soon as it fits', async () => {
+      mockCacheDir([
+        { name: 'a.jpg', mtimeMs: 1000, size: 50 },
+        { name: 'b.jpg', mtimeMs: 2000, size: 50 },
+        { name: 'c.jpg', mtimeMs: 3000, size: 50 },
+        { name: 'd.jpg', mtimeMs: 4000, size: 50 },
+      ])
+
+      // Total 200; budget 100 → two oldest must go, two newest survive.
+      await cleanupPreviewCache(100)
+
+      const unlinked = mockFs.unlink.mock.calls.map((call) => String(call[0]))
+      expect(unlinked).toHaveLength(2)
+      expect(unlinked[0]).toContain('a.jpg')
+      expect(unlinked[1]).toContain('b.jpg')
+    })
+
+    it('tolerates entries that vanish during scanning', async () => {
+      mockFs.readdir.mockResolvedValue(['ghost.jpg', 'real.jpg'] as never)
+      mockFs.stat.mockImplementation((entryPath: unknown) => {
+        if (String(entryPath).includes('ghost')) {
+          return Promise.reject(new Error('ENOENT'))
+        }
+        return Promise.resolve({ mtimeMs: 1000, size: 10 } as never)
+      })
+
+      await expect(cleanupPreviewCache(100)).resolves.toBeUndefined()
+      expect(mockFs.unlink).not.toHaveBeenCalled()
     })
   })
 })
