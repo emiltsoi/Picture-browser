@@ -15,6 +15,7 @@ declare global {
       isFullscreen: () => Promise<boolean>
       getInitialFilePath: () => Promise<string | null>
       getVersion: () => Promise<string>
+      getPathForFile: (file: File) => string
       readTagIndex: (directoryPath: string) => Promise<TagIndex | null>
       onFileOpenedFromAssociation: (callback: (filePath: string) => void) => () => void
     }

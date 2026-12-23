@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { ImageItem, TagIndex } from './types.js'
 
 const api = {
@@ -16,6 +16,7 @@ const api = {
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen') as Promise<boolean>,
   getInitialFilePath: () => ipcRenderer.invoke('file:get-initial-path') as Promise<string | null>,
   getVersion: () => ipcRenderer.invoke('app:get-version') as Promise<string>,
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
   readTagIndex: (directoryPath: string) => ipcRenderer.invoke('tags:read-index', directoryPath) as Promise<TagIndex | null>,
   onFileOpenedFromAssociation: (callback: (filePath: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, filePath: string) => callback(filePath)

@@ -13,6 +13,7 @@ import { useImageNavigation } from './hooks/useImageNavigation'
 import { usePreviewWarmer } from './hooks/usePreviewWarmer'
 import { useSlideshow } from './hooks/useSlideshow'
 import { useViewerTransform } from './hooks/useViewerTransform'
+import { classifyDroppedPath } from './utils/drop'
 import { getDisplaySelectedIndex } from './utils/image'
 import { sortImages } from './utils/sort'
 
@@ -300,7 +301,26 @@ export default function App() {
   )
 
   return (
-    <div className={`app-shell${isPictureMode ? ' app-shell-picture-mode' : ''}`}>
+    <div
+      className={`app-shell${isPictureMode ? ' app-shell-picture-mode' : ''}`}
+      onDragOver={(event) => {
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }}
+      onDrop={(event) => {
+        event.preventDefault()
+        const file = event.dataTransfer.files[0]
+        if (!file || !api) {
+          return
+        }
+        const droppedPath = api.getPathForFile(file)
+        if (!droppedPath) {
+          return
+        }
+        const target = classifyDroppedPath(droppedPath)
+        void loadDirectory(target.directory, target.preferredFile)
+      }}
+    >
       <Toolbar
         directoryPath={directoryPath}
         onDirectoryPathChange={setDirectoryPath}
