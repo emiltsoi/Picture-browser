@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-12-23
+
+Network-drive performance release. Measured over real SMB (`\\localhost` loopback exercises the full protocol stack) on the 1000-image 24MP benchmark album.
+
+### Fixed
+- **Idle preview warming never actually worked**: it was gated on a UI mode that is off in normal browsing, and its pacing mechanism (requestIdleCallback) barely fires in a static viewer. Warming now runs in the main process at real speed — measured ~4 previews/sec sustained, so a cold album becomes a warm album within minutes of browsing (previously: approximately never)
+- Cache hits no longer stat the original file: thumbnail/preview URLs carry the scan-observed content identity, so serving a cached image requires zero filesystem roundtrips on the source. On network drives every stat is a network roundtrip — warm browsing used to pay several per navigation
+- Browsed files are no longer read twice over the network: generating a screen-size preview now derives the filmstrip thumbnail from the same decode in one pass
+
+### Measured (loopback SMB, before → after)
+- Cold machine-gun navigation: 380ms → 188ms mean
+- Warm machine-gun navigation: 70ms → 20ms p50
+- Idle warming throughput: ~0 → 116 previews in 30s
+
+Note: loopback measurements cannot include network latency — on real drives the roundtrip elimination matters more than these numbers suggest.
+
 ## [1.4.1] - 2026-12-23
 
 ### Added
