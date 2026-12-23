@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import Viewer from '../../src/components/Viewer'
 import type { FitMode, SlideshowTransition } from '../../src/types'
 
@@ -35,6 +35,7 @@ describe('Viewer Component', () => {
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
     onMouseDown: vi.fn(),
+    onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
     onPointerUp: vi.fn(),
@@ -45,6 +46,29 @@ describe('Viewer Component', () => {
     viewerImageRef: { current: null },
     tagIndex: null,
   }
+
+  it('shows the zoom readout only in custom zoom mode', () => {
+    const { container, rerender } = render(<Viewer {...defaultProps} />)
+    expect(container.querySelector('.zoom-readout')).not.toBeInTheDocument()
+
+    rerender(<Viewer {...defaultProps} fitMode="custom" customZoomPercent={167} />)
+    const readout = container.querySelector('.zoom-readout')
+    expect(readout).toBeInTheDocument()
+    expect(readout?.textContent).toBe('167%')
+
+    rerender(<Viewer {...defaultProps} fitMode="actual" />)
+    expect(container.querySelector('.zoom-readout')).not.toBeInTheDocument()
+  })
+
+  it('forwards double-clicks on the stage to the zoom toggle handler', () => {
+    const onDoubleClick = vi.fn()
+    const { container } = render(<Viewer {...defaultProps} onDoubleClick={onDoubleClick} />)
+
+    const stage = container.querySelector('.viewer-stage')!
+    fireEvent.doubleClick(stage)
+
+    expect(onDoubleClick).toHaveBeenCalledTimes(1)
+  })
 
   it('renders skeleton placeholder when image is loading with valid size', () => {
     const mockStage = document.createElement('div')
@@ -163,6 +187,7 @@ describe('zoom hot-swap', () => {
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
     onMouseDown: vi.fn(),
+    onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
     onPointerUp: vi.fn(),

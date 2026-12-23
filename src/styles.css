@@ -386,6 +386,7 @@ button {
 }
 
 .viewer-stage {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -925,4 +926,18 @@ button {
   color: #888;
   font-size: 12px;
   text-align: right;
+}
+
+.zoom-readout {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #e0e0e0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 5;
 }

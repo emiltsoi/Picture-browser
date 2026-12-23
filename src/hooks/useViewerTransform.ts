@@ -57,13 +57,18 @@ export function useViewerTransform({
   const wheelAccumulatorRef = useRef(createWheelAccumulator())
 
   const getCurrentClampedPicturePan = useCallback(
-    (nextPanX: number, nextPanY: number) =>
-      getClampedPicturePan(
+    (nextPanX: number, nextPanY: number) => {
+      const stage = viewerStageRef.current
+      const viewport = stage
+        ? { width: stage.clientWidth, height: stage.clientHeight }
+        : { width: window.innerWidth, height: window.innerHeight }
+      return getClampedPicturePan(
         { x: nextPanX, y: nextPanY },
-        getRenderedImageSize(naturalImageSize, fitMode, customZoomPercent),
-        { width: window.innerWidth, height: window.innerHeight },
-      ),
-    [naturalImageSize, fitMode, customZoomPercent],
+        getRenderedImageSize(naturalImageSize, fitMode, customZoomPercent, viewport),
+        viewport,
+      )
+    },
+    [naturalImageSize, fitMode, customZoomPercent, viewerStageRef],
   )
 
   function getCurrentDisplayZoomPercent() {
@@ -94,6 +99,27 @@ export function useViewerTransform({
     setPicturePan({ x: 0, y: 0 })
   }
 
+  // Does the image currently overflow the stage enough to be pannable?
+  // Wheel should scroll what overflows and only navigate when it doesn't.
+  function getWheelPanOverflow(): { vertical: boolean; horizontal: boolean } {
+    const stage = viewerStageRef.current
+    if (!stage) {
+      return { vertical: false, horizontal: false }
+    }
+    if (!isPictureMode) {
+      return {
+        vertical: stage.scrollHeight > stage.clientHeight + 1,
+        horizontal: stage.scrollWidth > stage.clientWidth + 1,
+      }
+    }
+    const viewport = { width: stage.clientWidth, height: stage.clientHeight }
+    const rendered = getRenderedImageSize(naturalImageSize, fitMode, customZoomPercent, viewport)
+    return {
+      vertical: rendered.height > viewport.height + 1,
+      horizontal: rendered.width > viewport.width + 1,
+    }
+  }
+
   function handleViewerWheel(event: WheelEvent) {
     if (event.ctrlKey) {
       event.preventDefault()
@@ -106,6 +132,20 @@ export function useViewerTransform({
 
     event.preventDefault()
 
+    // Zoomed beyond the stage: the wheel pans the image instead of flipping
+    // pages — navigation while zoomed-in is what the arrow keys are for.
+    // Raw deltas here (no accumulation): panning should feel like scrolling,
+    // not stepping. Shift+wheel pans horizontally when the image is wide.
+    const overflow = getWheelPanOverflow()
+    if (event.shiftKey && overflow.horizontal) {
+      panWheelAxis('x', event.deltaY)
+      return
+    }
+    if (overflow.vertical) {
+      panWheelAxis('y', event.deltaY)
+      return
+    }
+
     // Gestures, not events: one navigation per accumulated threshold, so a
     // trackpad flick is one flip while a fast clicky wheel still flies.
     const direction = wheelAccumulatorRef.current.push(event.deltaY, event.timeStamp)
@@ -116,9 +156,34 @@ export function useViewerTransform({
     }
   }
 
+  function panWheelAxis(axis: 'x' | 'y', delta: number) {
+    const stage = viewerStageRef.current
+    if (!stage) {
+      return
+    }
+    if (!isPictureMode) {
+      if (axis === 'x') {
+        stage.scrollLeft += delta
+      } else {
+        stage.scrollTop += delta
+      }
+      return
+    }
+    setPicturePan((current) =>
+      getCurrentClampedPicturePan(
+        axis === 'x' ? current.x - delta : current.x,
+        axis === 'y' ? current.y - delta : current.y,
+      ),
+    )
+  }
+
   function handleViewerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     const stage = event.currentTarget as HTMLDivElement
     pointerStateRef.current.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+
+    // Capture every pointer, not just the second: losing the first pointer's
+    // events mid-pinch breaks the gesture's geometry tracking.
+    stage.setPointerCapture(event.pointerId)
 
     if (pointerStateRef.current.activePointers.size === 2) {
       const pointers = Array.from(pointerStateRef.current.activePointers.values())
@@ -126,7 +191,6 @@ export function useViewerTransform({
       const dy = pointers[1].y - pointers[0].y
       pointerStateRef.current.initialDistance = Math.sqrt(dx * dx + dy * dy)
       pointerStateRef.current.initialZoom = getCurrentDisplayZoomPercent()
-      stage.setPointerCapture(event.pointerId)
     }
   }
 
@@ -161,6 +225,15 @@ export function useViewerTransform({
     pointerStateRef.current.activePointers.delete(event.pointerId)
     if (pointerStateRef.current.activePointers.size < 2) {
       pointerStateRef.current.initialDistance = 0
+    }
+  }
+
+  // Universal image-viewer affordance: double-click toggles fit ↔ 100%.
+  function handleViewerDoubleClick() {
+    if (fitMode === 'actual' || fitMode === 'custom') {
+      changeFitMode('fit-screen')
+    } else {
+      changeFitMode('actual')
     }
   }
 
@@ -250,9 +323,13 @@ export function useViewerTransform({
     }
   }, [isPictureMode, viewerStageRef, getCurrentClampedPicturePan])
 
+  // Pan resets only when the image or the mode changes — never on zoom.
+  // Keying this on zoom made every Ctrl+wheel tick snap the pan back to
+  // center, which made zooming into a detail impossible. As the image
+  // geometry changes the pan is instead re-clamped by the effect below.
   useEffect(() => {
     setPicturePan({ x: 0, y: 0 })
-  }, [selectedIndex, isPictureMode, fitMode, customZoomPercent])
+  }, [selectedIndex, isPictureMode, fitMode])
 
   // Recompute renderedWidthRef on window resize and fit mode changes
   useEffect(() => {
@@ -289,6 +366,7 @@ export function useViewerTransform({
     changeFitMode,
     setCustomZoomPercent,
     onMouseDown: handleViewerMouseDown,
+    onDoubleClick: handleViewerDoubleClick,
     onPointerDown: handleViewerPointerDown,
     onPointerMove: handleViewerPointerMove,
     onPointerUp: handleViewerPointerUp,

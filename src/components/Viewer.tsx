@@ -17,6 +17,7 @@ interface ViewerProps {
   slideshowTransition: SlideshowTransition
   slideshowTransitionMs: number
   onMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void
+  onDoubleClick: () => void
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
   onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
   onPointerUp: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -55,6 +56,7 @@ export default function Viewer({
   slideshowTransition,
   slideshowTransitionMs,
   onMouseDown,
+  onDoubleClick,
   onPointerDown,
   onPointerMove,
   onPointerUp,
@@ -289,6 +291,7 @@ export default function Viewer({
         ref={viewerStageRef}
         className={viewerStageClassName}
         onMouseDown={onMouseDown}
+        onDoubleClick={onDoubleClick}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
@@ -358,6 +361,11 @@ export default function Viewer({
             </>
           ) : null}
         </div>
+        {fitMode === 'custom' ? (
+          <div className="zoom-readout" aria-hidden="true">
+            {customZoomPercent}%
+          </div>
+        ) : null}
       </div>
       <div className={`viewer-info-bar${isPictureMode ? ' viewer-info-bar-hidden' : ''}`}>
         <div>

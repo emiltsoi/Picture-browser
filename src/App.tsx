@@ -148,6 +148,7 @@ export default function App() {
     changeFitMode,
     setCustomZoomPercent,
     onMouseDown,
+    onDoubleClick,
     onPointerDown,
     onPointerMove,
     onPointerUp,
@@ -375,6 +376,7 @@ export default function App() {
             slideshowTransition={slideshowConfig.transition}
             slideshowTransitionMs={slideshowConfig.transitionMs}
             onMouseDown={onMouseDown}
+            onDoubleClick={onDoubleClick}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
