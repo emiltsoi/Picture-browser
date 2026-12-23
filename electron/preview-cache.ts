@@ -2,6 +2,12 @@ import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import {
+  THUMBNAIL_CANONICAL_HEIGHT,
+  THUMBNAIL_CANONICAL_WIDTH,
+  getThumbnailCacheKey,
+  writeCachedThumbnail,
+} from './thumbnail-cache.js'
 
 // Screen-size preview cache: JPEGs scaled so the long edge is PREVIEW_LONG_EDGE.
 // Decode cost scales with pixels — a ~6MP preview decodes ~6x faster than a
@@ -146,6 +152,29 @@ async function generatePreviewJpeg(filePath: string): Promise<Buffer | null> {
     }
     const jpeg = preview.toJPEG(PREVIEW_JPEG_QUALITY)
     void writeCachedPreview(cacheKey, jpeg)
+
+    // Joint generation: the original was fully read and decoded for the
+    // preview anyway, so the filmstrip thumbnail is a nearly-free rescale.
+    // One read of the original produces both cache entries — on network
+    // drives this halves the bytes transferred per browsed file, since the
+    // filmstrip and the viewer would otherwise each read it once. Best-effort:
+    // a thumbnail failure must not sink the preview the user is waiting on.
+    try {
+      const { width, height } = preview.getSize()
+      if (width > 0 && height > 0) {
+        const scale = Math.min(THUMBNAIL_CANONICAL_WIDTH / width, THUMBNAIL_CANONICAL_HEIGHT / height, 1)
+        const thumbnail = preview.resize({
+          width: Math.max(1, Math.round(width * scale)),
+          height: Math.max(1, Math.round(height * scale)),
+          quality: 'good',
+        })
+        if (!thumbnail.isEmpty()) {
+          void writeCachedThumbnail(getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size), thumbnail.toJPEG(80))
+        }
+      }
+    } catch {
+      // Thumbnail derivation is opportunistic — the preview is what matters.
+    }
     return jpeg
   } catch {
     return null

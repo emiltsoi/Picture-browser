@@ -101,7 +101,12 @@ describe('preview cache', () => {
       const toJPEG = vi.fn(() => jpeg)
       mockFs.stat.mockResolvedValue({ mtimeMs: 1000, size: 2048 } as never)
       mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
-      mockCreateThumbnailFromPath.mockResolvedValue({ toJPEG, isEmpty: () => false } as never)
+      mockCreateThumbnailFromPath.mockResolvedValue({
+        toJPEG,
+        isEmpty: () => false,
+        getSize: () => ({ width: 2560, height: 1707 }),
+        resize: vi.fn(() => ({ toJPEG: vi.fn(() => Buffer.from('thumb')), isEmpty: () => false })),
+      } as never)
       mockFs.mkdir.mockResolvedValue(undefined)
       mockFs.writeFile.mockResolvedValue(undefined)
 
@@ -136,6 +141,51 @@ describe('preview cache', () => {
       mockCreateThumbnailFromPath.mockResolvedValue({ isEmpty: () => true, toJPEG: vi.fn() } as never)
 
       await expect(getPreviewJpeg('/img/empty.svg')).resolves.toBeNull()
+    })
+
+    it('jointly derives the filmstrip thumbnail from the same decode', async () => {
+      const resize = vi.fn(() => ({
+        toJPEG: vi.fn(() => Buffer.from('thumb-bytes')),
+        isEmpty: () => false,
+      }))
+      mockFs.stat.mockResolvedValue({ mtimeMs: 1000, size: 2048 } as never)
+      mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+      mockCreateThumbnailFromPath.mockResolvedValue({
+        toJPEG: vi.fn(() => Buffer.from('preview-bytes')),
+        isEmpty: () => false,
+        getSize: () => ({ width: 2560, height: 1707 }),
+        resize,
+      } as never)
+      mockFs.mkdir.mockResolvedValue(undefined)
+      mockFs.writeFile.mockResolvedValue(undefined)
+
+      await getPreviewJpeg('/img/a.jpg')
+
+      // Aspect-preserving fit into the canonical thumbnail box: 192/2560 is
+      // the tighter ratio, so height lands at 1707 * (192/2560) = 128.
+      expect(resize).toHaveBeenCalledWith({ width: 192, height: 128, quality: 'good' })
+      // Both cache entries written — one read of the original produced both.
+      const writtenPaths = mockFs.writeFile.mock.calls.map((call) => String(call[0]))
+      expect(writtenPaths.some((p) => p.includes('previews'))).toBe(true)
+      expect(writtenPaths.some((p) => p.includes('thumbs'))).toBe(true)
+    })
+
+    it('still returns the preview when thumbnail derivation fails', async () => {
+      const jpeg = Buffer.from('preview-bytes')
+      mockFs.stat.mockResolvedValue({ mtimeMs: 1000, size: 2048 } as never)
+      mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+      mockCreateThumbnailFromPath.mockResolvedValue({
+        toJPEG: vi.fn(() => jpeg),
+        isEmpty: () => false,
+        getSize: () => ({ width: 2560, height: 1707 }),
+        resize: vi.fn(() => {
+          throw new Error('resize exploded')
+        }),
+      } as never)
+      mockFs.mkdir.mockResolvedValue(undefined)
+      mockFs.writeFile.mockResolvedValue(undefined)
+
+      await expect(getPreviewJpeg('/img/a.jpg')).resolves.toBe(jpeg)
     })
   })
 
