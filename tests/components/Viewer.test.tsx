@@ -35,6 +35,7 @@ describe('Viewer Component', () => {
     isSlideshowPlaying: false,
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
+    navigationDirection: 1 as 1 | -1,
     onMouseDown: vi.fn(),
     onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
@@ -204,6 +205,7 @@ describe('zoom hot-swap', () => {
     isSlideshowPlaying: false,
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
+    navigationDirection: 1 as 1 | -1,
     onMouseDown: vi.fn(),
     onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
@@ -267,5 +269,62 @@ describe('zoom hot-swap', () => {
     expect(img.src).toContain('pbprev:')
     expect(img.src).toContain(encodeURIComponent('/test/next.jpg'))
     vi.unstubAllGlobals()
+  })
+})
+
+describe('Viewer mount-before-selection regression', () => {
+  const lateImage = {
+    path: '/test/late.jpg',
+    name: 'late.jpg',
+    size: 2048000,
+    modifiedTime: 1704067200000,
+    width: 1920,
+    height: 1080,
+    resolution: 2073600,
+    mimeType: 'image/jpeg',
+    isAnimated: false,
+  }
+
+  const baseProps = {
+    fitMode: 'fit-screen' as FitMode,
+    customZoomPercent: 100,
+    isPictureMode: false,
+    picturePan: { x: 0, y: 0 },
+    naturalImageSize: { width: 0, height: 0 },
+    isImageLoading: true,
+    imageLoadError: false,
+    isSlideshowPlaying: false,
+    slideshowTransition: 'none' as SlideshowTransition,
+    slideshowTransitionMs: 400,
+    navigationDirection: 1 as 1 | -1,
+    onMouseDown: vi.fn(),
+    onDoubleClick: vi.fn(),
+    onPointerDown: vi.fn(),
+    onPointerMove: vi.fn(),
+    onPointerUp: vi.fn(),
+    onPointerCancel: vi.fn(),
+    onImageLoad: vi.fn(),
+    onImageError: vi.fn(),
+    viewerStageRef: { current: document.createElement('div') },
+    viewerImageRef: { current: null },
+    tagIndex: null,
+  }
+
+  it('never renders an empty src when selection arrives after mount', () => {
+    // Regression: the viewer mounts before anything is selected, so its
+    // renderedUrl state initializes empty. Rendering that empty string into
+    // src made the img fire a spurious error event that permanently flipped
+    // the viewer into its error state — the first image never displayed.
+    const { container, rerender } = render(<Viewer {...baseProps} selectedImage={null} />)
+    expect(container.querySelector('.viewer-image')).not.toBeInTheDocument()
+
+    rerender(<Viewer {...baseProps} selectedImage={lateImage} />)
+
+    const img = container.querySelector('.viewer-image')
+    expect(img).toBeInTheDocument()
+    expect(img?.getAttribute('src')).toBeTruthy()
+    // And it must be the real display URL, not a placeholder waiting on the
+    // correction effect — the empty-src commit is what poisoned the viewer.
+    expect(img?.getAttribute('src')).toContain(encodeURIComponent('/test/late.jpg'))
   })
 })

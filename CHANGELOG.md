@@ -5,6 +5,34 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3] - 2026-12-24
+
+UX overhaul release — fifteen cold-read findings addressed, from broken promises to missing affordances.
+
+### Added
+- **Drag-and-drop opening**: dropping a folder or image anywhere in the window opens it — the hint in the empty state finally tells the truth
+- **Session persistence**: window size/position/maximized state, last opened folder, sort field and direction, thumbnail size, and fit mode all survive restarts; launching the app picks up where you left off
+- **Native menu bar** (File / View / Help, press Alt) with an About dialog reporting the running version; the window title now shows the current file or folder
+- **"Open with" support**: the installer registers image type associations, and the app ships with a real icon instead of the Electron default
+- **Double-click zoom** toggle, wheel-pan while zoomed (Shift+wheel pans horizontally), pinch-zoom capture, and a zoom percentage readout
+- **Slideshow feedback**: a quiet "Slideshow playing" pill while running, a "paused" flash when stopped, and the cursor auto-hides after 2.5s of stillness in fullscreen, picture mode, and slideshow
+- **Version display** in the help dialog
+- PageUp/PageDown navigation, F1/? for help, Enter in the path bar opens the typed folder, and browse dialogs start in the current folder
+
+### Fixed
+- **Trackpad over-skipping**: wheel navigation now accumulates gestures instead of firing per raw event — one flick is one flip
+- **Pan reset on every zoom step**: zoom-into-a-corner works now
+- **Hotkeys firing behind open dialogs**: Space no longer toggles the slideshow invisibly while a modal is open, and Escape follows a sane priority order (modal → slideshow → fullscreen → picture mode)
+- **Refresh silently wiped active tag filters**, and a failed folder load destroyed your current session — failures now report without destroying state
+- **Corrupt/undecodable images looked like a blank viewer** — load errors surface in the viewer itself, the error banner is dismissable, and the skeleton grid no longer renders on top of stale thumbnails
+- **Filmstrip re-centering on every keypress**, tag collisions on shared basenames, and invisible active tag filters (the Tags button now shows a badge)
+- **Slide transitions contradicted reverse navigation** — they now mirror the actual direction of travel, even for shuffle and reverse-order playback
+- **"0 B / Unknown" placeholder lies**: grid cards show streaming shimmer until real metadata arrives
+- A transition duration can no longer be configured to outlast its slide interval
+
+### Changed
+- Thumbnail list uses proper listbox/option semantics with live position announcements; sort direction shows an arrow glyph; help content documents the actual current feature set
+
 ## [1.4.2] - 2026-12-23
 
 Network-drive performance release. Measured over real SMB (`\\localhost` loopback exercises the full protocol stack) on the 1000-image 24MP benchmark album.

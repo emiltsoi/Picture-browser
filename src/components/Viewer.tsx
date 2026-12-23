@@ -339,7 +339,14 @@ export default function Viewer({
               ref={viewerImageRef}
               className={viewerClassName}
               style={pictureModeImageStyle}
-              src={renderedUrl}
+              // renderedUrl initializes empty: useState captures it on the
+              // very first mount, when nothing is selected yet. Rendering
+              // that empty string as src makes the img fire a spurious
+              // error event — which, since the error now surfaces as viewer
+              // state, permanently poisoned the viewer before the correction
+              // effect could ever run. Fall back to the live URL; the
+              // hot-swap hold still wins whenever renderedUrl is real.
+              src={renderedUrl || displayUrl}
               alt={selectedImage.name}
               draggable={false}
               decoding="async"
