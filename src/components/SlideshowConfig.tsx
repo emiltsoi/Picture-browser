@@ -1,4 +1,5 @@
 import type { SlideshowConfig, SlideshowOrder, SlideshowTransition } from '../types'
+import { normalizeSlideshowConfig } from '../utils/slideshow'
 import Modal from './Modal'
 
 interface SlideshowConfigProps {
@@ -13,8 +14,11 @@ export default function SlideshowConfig({ config, onConfigChange, isOpen, onClos
     return null
   }
 
+  // normalizeSlideshowConfig enforces the cross-field invariant — the
+  // transition can never outlast the interval, in whichever order the user
+  // edits the two fields.
   const handleIntervalChange = (value: number) => {
-    onConfigChange({ ...config, intervalMs: Math.max(1000, Math.min(60000, value)) })
+    onConfigChange(normalizeSlideshowConfig({ ...config, intervalMs: value }))
   }
 
   const handleOrderChange = (order: SlideshowOrder) => {
@@ -26,7 +30,7 @@ export default function SlideshowConfig({ config, onConfigChange, isOpen, onClos
   }
 
   const handleTransitionMsChange = (value: number) => {
-    onConfigChange({ ...config, transitionMs: Math.max(200, Math.min(1000, value)) })
+    onConfigChange(normalizeSlideshowConfig({ ...config, transitionMs: value }))
   }
 
   const handleLoopToggle = () => {

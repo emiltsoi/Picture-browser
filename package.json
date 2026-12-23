@@ -70,8 +70,20 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "build/icon.ico"
     },
+    "fileAssociations": [
+      { "ext": "jpg", "name": "JPEG Image", "role": "Viewer" },
+      { "ext": "jpeg", "name": "JPEG Image", "role": "Viewer" },
+      { "ext": "png", "name": "PNG Image", "role": "Viewer" },
+      { "ext": "gif", "name": "GIF Image", "role": "Viewer" },
+      { "ext": "webp", "name": "WebP Image", "role": "Viewer" },
+      { "ext": "bmp", "name": "Bitmap Image", "role": "Viewer" },
+      { "ext": "tif", "name": "TIFF Image", "role": "Viewer" },
+      { "ext": "tiff", "name": "TIFF Image", "role": "Viewer" },
+      { "ext": "svg", "name": "SVG Image", "role": "Viewer" }
+    ],
     "mac": {
       "target": [
         {
@@ -99,7 +111,8 @@
           ]
         }
       ],
-      "category": "Graphics"
+      "category": "Graphics",
+      "icon": "build/icon.png"
     },
     "nsis": {
       "oneClick": false,

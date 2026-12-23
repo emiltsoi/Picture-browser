@@ -17,6 +17,7 @@ import { useViewerTransform } from './hooks/useViewerTransform'
 import { classifyDroppedPath } from './utils/drop'
 import { getTagEntry } from './utils/tags'
 import { getEscapeAction } from './utils/escape'
+import { normalizeSlideshowConfig } from './utils/slideshow'
 import { getDisplaySelectedIndex } from './utils/image'
 import { sortImages } from './utils/sort'
 
@@ -51,7 +52,9 @@ export default function App() {
     const saved = localStorage.getItem('slideshowConfig')
     if (saved) {
       try {
-        return { ...DEFAULT_SLIDESHOW_CONFIG, ...JSON.parse(saved) }
+        // Persisted config can be hand-edited nonsense — validate ranges and
+        // the interval/transition invariant rather than trusting it.
+        return normalizeSlideshowConfig({ ...DEFAULT_SLIDESHOW_CONFIG, ...JSON.parse(saved) })
       } catch {
         // Fall back to defaults
       }
@@ -139,7 +142,7 @@ export default function App() {
     )
   }, [filteredImages, selectedImage, images, setSelectedIndex])
 
-  const { selectFilteredIndex, goToPreviousImage, goToNextImage } = useImageNavigation(
+  const { selectFilteredIndex, goToPreviousImage, goToNextImage, directionRef: navigationDirectionRef } = useImageNavigation(
     images,
     filteredImages,
     setSelectedIndex,
@@ -328,6 +331,45 @@ export default function App() {
     return () => window.removeEventListener('keydown', listener)
   }, [])
 
+  // Cursor auto-hide: in immersive modes (fullscreen, picture mode,
+  // slideshow) the pointer is chrome. Hide after 2.5s of stillness,
+  // restore on any movement.
+  const [isCursorHidden, setIsCursorHidden] = useState(false)
+  const isImmersive = isFullscreen || isPictureMode || isSlideshowPlaying
+  useEffect(() => {
+    if (!isImmersive) {
+      setIsCursorHidden(false)
+      return
+    }
+    let timer = 0
+    const arm = () => {
+      setIsCursorHidden(false)
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => setIsCursorHidden(true), 2500)
+    }
+    arm()
+    window.addEventListener('mousemove', arm)
+    return () => {
+      window.removeEventListener('mousemove', arm)
+      window.clearTimeout(timer)
+    }
+  }, [isImmersive])
+
+  // Slideshow state feedback: a persistent quiet pill while playing, and a
+  // brief "paused" flash when stopped — otherwise in fullscreen there is no
+  // way to tell whether the show is running.
+  const [showPausedFlash, setShowPausedFlash] = useState(false)
+  const wasPlayingRef = useRef(isSlideshowPlaying)
+  useEffect(() => {
+    if (wasPlayingRef.current && !isSlideshowPlaying) {
+      setShowPausedFlash(true)
+      const timer = window.setTimeout(() => setShowPausedFlash(false), 1600)
+      wasPlayingRef.current = isSlideshowPlaying
+      return () => window.clearTimeout(timer)
+    }
+    wasPlayingRef.current = isSlideshowPlaying
+  }, [isSlideshowPlaying])
+
   // Native menu actions mirror the in-app controls. Kept behind a ref for
   // the same reason as the key handler: the subscription binds once while
   // the dispatch must always see current state.
@@ -390,7 +432,7 @@ export default function App() {
 
   return (
     <div
-      className={`app-shell${isPictureMode ? ' app-shell-picture-mode' : ''}`}
+      className={`app-shell${isPictureMode ? ' app-shell-picture-mode' : ''}${isCursorHidden && isImmersive ? ' app-shell-cursor-hidden' : ''}`}
       onDragOver={(event) => {
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
@@ -464,6 +506,7 @@ export default function App() {
             isSlideshowPlaying={isSlideshowPlaying}
             slideshowTransition={slideshowConfig.transition}
             slideshowTransitionMs={slideshowConfig.transitionMs}
+            navigationDirection={navigationDirectionRef.current}
             onMouseDown={onMouseDown}
             onDoubleClick={onDoubleClick}
             onPointerDown={onPointerDown}
@@ -490,6 +533,17 @@ export default function App() {
           </button>
         </div>
       ) : null}
+      {isSlideshowPlaying && (
+        <div className="slideshow-indicator" role="status">
+          Slideshow playing
+        </div>
+      )}
+      {showPausedFlash && (
+        <div className="slideshow-indicator slideshow-indicator-flash" role="status">
+          Slideshow paused
+        </div>
+      )}
+
       <HelpDialog isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
       {isTagFilterOpen && tagIndex && (
         <Modal title="Tag Filter" onClose={() => setIsTagFilterOpen(false)}>

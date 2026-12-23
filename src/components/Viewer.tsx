@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
 import { getDisplayUrl, isPreviewToOriginalUpgrade } from '../utils/display'
+import { getSlideTransform } from '../utils/slideshow'
 import { getTagEntry } from '../utils/tags'
 
 interface ViewerProps {
@@ -18,6 +19,7 @@ interface ViewerProps {
   isSlideshowPlaying: boolean
   slideshowTransition: SlideshowTransition
   slideshowTransitionMs: number
+  navigationDirection: 1 | -1
   onMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void
   onDoubleClick: () => void
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -58,6 +60,7 @@ export default function Viewer({
   isSlideshowPlaying,
   slideshowTransition,
   slideshowTransitionMs,
+  navigationDirection,
   onMouseDown,
   onDoubleClick,
   onPointerDown,
@@ -245,13 +248,10 @@ export default function Viewer({
   // Combine centering with slide transition.
   // Incoming (isEntering): starts off-screen right, ends centered.
   // Outgoing: starts centered, ends off-screen left.
-  const getSlideTransform = (isEntering: boolean) => {
-    if (slideshowTransition !== 'slide') return 'translate(-50%, -50%)'
-    if (isEntering) {
-      return animating ? 'translate(-50%, -50%)' : 'translate(-50%, -50%) translateX(100%)'
-    }
-    return animating ? 'translate(-50%, -50%) translateX(-100%)' : 'translate(-50%, -50%)'
-  }
+  const slideTransformFor = (isEntering: boolean) =>
+    slideshowTransition === 'slide'
+      ? getSlideTransform(navigationDirection, isEntering, animating)
+      : 'translate(-50%, -50%)'
 
   // For transitions, size each image from its OWN natural size so outgoing and
   // incoming images (which may have different aspect ratios) are not distorted.
@@ -263,7 +263,7 @@ export default function Viewer({
     // Size from the measured stage so the transition image matches the size the
     // image is displayed at (respecting current zoom/fit), not the window.
     const rendered = getRenderedImageSize(sizeToUse, fitMode, customZoomPercent, stageSize)
-    const slideTransform = getSlideTransform(isEntering)
+    const slideTransform = slideTransformFor(isEntering)
 
     const baseStyle: Record<string, string> = { ...absoluteCenterStyle }
 
