@@ -1,5 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
-import { promises as fs } from 'node:fs'
+import { promises as fs, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { TagIndex } from './types.js'
@@ -9,6 +9,7 @@ import { cleanupThumbnailCache, getThumbnailJpeg, readThumbnailByIdentity } from
 import { initMetadataCache } from './metadata-cache.js'
 import { cleanupPreviewCache, getPreviewJpeg, hasPreviewByIdentity, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
 import { createPreviewWarmer } from './warming.js'
+import { DEFAULT_WINDOW_STATE, sanitizeWindowState, type WindowState } from './window-state.js'
 import { createScheduler } from './scheduler.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
@@ -28,10 +29,26 @@ protocol.registerSchemesAsPrivileged([
 const scheduleDecode = createScheduler()
 
 
+function getWindowStatePath(): string {
+  return path.join(app.getPath('userData'), 'window-state.json')
+}
+
+function readWindowState(): WindowState {
+  try {
+    return sanitizeWindowState(JSON.parse(readFileSync(getWindowStatePath(), 'utf8')))
+  } catch {
+    return { ...DEFAULT_WINDOW_STATE }
+  }
+}
+
 function createWindow() {
+  const windowState = readWindowState()
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 960,
+    width: windowState.width,
+    height: windowState.height,
+    ...(windowState.x !== undefined && windowState.y !== undefined
+      ? { x: windowState.x, y: windowState.y }
+      : {}),
     minWidth: 960,
     minHeight: 640,
     backgroundColor: '#111111',
@@ -42,6 +59,30 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: true,
     },
+  })
+
+  if (windowState.isMaximized) {
+    mainWindow.maximize()
+  }
+
+  // Bounds persist on close: users expect the window back where they left
+  // it. getNormalBounds is exactly right here — it reports the restored
+  // geometry even when the window is maximized.
+  mainWindow.on('close', () => {
+    if (!mainWindow) {
+      return
+    }
+    const bounds = mainWindow.getNormalBounds()
+    const state: WindowState = {
+      width: bounds.width,
+      height: bounds.height,
+      x: bounds.x,
+      y: bounds.y,
+      isMaximized: mainWindow.isMaximized(),
+    }
+    void fs.mkdir(app.getPath('userData'), { recursive: true })
+      .then(() => fs.writeFile(getWindowStatePath(), JSON.stringify(state)))
+      .catch(() => {})
   })
 
   mainWindow.on('closed', () => {

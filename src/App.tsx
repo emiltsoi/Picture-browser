@@ -8,6 +8,7 @@ import Modal from './components/Modal'
 import SlideshowConfigDialog from './components/SlideshowConfig'
 import { TagFilter, type TagFilterMode } from './components/TagFilter'
 import { useDirectory } from './hooks/useDirectory'
+import { usePersistedState } from './hooks/usePersistedState'
 import { useImageLoader } from './hooks/useImageLoader'
 import { useImageNavigation } from './hooks/useImageNavigation'
 import { usePreviewWarmer } from './hooks/usePreviewWarmer'
@@ -38,9 +39,9 @@ export default function App() {
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isPictureMode, setIsPictureMode] = useState(false)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
-  const [sortField, setSortField] = useState<SortField>('name')
-  const [sortDirection, setSortDirection] = useState<SortDirection>('asc')
-  const [thumbnailSize, setThumbnailSize] = useState<{ width: number; height: number }>({ width: 96, height: 72 })
+  const [sortField, setSortField] = usePersistedState<SortField>('pictureBrowser.sortField', 'name')
+  const [sortDirection, setSortDirection] = usePersistedState<SortDirection>('pictureBrowser.sortDirection', 'asc')
+  const [thumbnailSize, setThumbnailSize] = usePersistedState<{ width: number; height: number }>('pictureBrowser.thumbnailSize', { width: 96, height: 72 })
   const [isSlideshowPlaying, setIsSlideshowPlaying] = useState(false)
   const [isSlideshowConfigOpen, setIsSlideshowConfigOpen] = useState(false)
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set())

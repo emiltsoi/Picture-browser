@@ -9,6 +9,7 @@ import {
   getDisplayZoomPercent,
 } from '../utils/zoom'
 import { createWheelAccumulator } from '../utils/wheel'
+import { usePersistedState } from './usePersistedState'
 
 interface UseViewerTransformOptions {
   isPictureMode: boolean
@@ -36,7 +37,7 @@ export function useViewerTransform({
   onNavigateNext,
   onNavigatePrev,
 }: UseViewerTransformOptions) {
-  const [fitMode, setFitMode] = useState<FitMode>('fit-screen')
+  const [fitMode, setFitMode] = usePersistedState<FitMode>('pictureBrowser.fitMode', 'fit-screen')
   const [customZoomPercent, setCustomZoomPercent] = useState(100)
   const [picturePan, setPicturePan] = useState({ x: 0, y: 0 })
 

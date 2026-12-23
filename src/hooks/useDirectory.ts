@@ -198,6 +198,12 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       setDirectoryPath(pathToLoad)
       setImages(loadedImages)
       setTagIndex(tagData)
+      // Remember where the user was — the next launch restores it.
+      try {
+        localStorage.setItem('pictureBrowser.lastFolder', pathToLoad)
+      } catch {
+        // Best-effort preference.
+      }
       onLoadedRef.current?.(pathToLoad)
       setSelectedIndex(preferredFilePath ? getSelectedImageIndex(loadedImages, preferredFilePath) : 0)
 
@@ -259,6 +265,16 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       if (initialPath) {
         const parentDirectory = getParentDirectory(initialPath)
         void loadDirectory(parentDirectory, initialPath)
+        return
+      }
+      // No file opened via association: pick up where the user left off.
+      try {
+        const lastFolder = localStorage.getItem('pictureBrowser.lastFolder')
+        if (lastFolder) {
+          void loadDirectory(lastFolder)
+        }
+      } catch {
+        // Best-effort preference.
       }
     })
 

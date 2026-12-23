@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
 import { useDirectory } from '../../src/hooks/useDirectory'
 import type { ImageItem } from '../../src/types'
@@ -49,6 +49,49 @@ function makeApi(overrides: Partial<NonNullable<typeof window.pictureBrowserAPI>
 }
 
 describe('useDirectory', () => {
+  beforeEach(() => {
+    localStorage.clear()
+  })
+  it('restores the last opened folder on startup when no file was passed', async () => {
+    const images = [makeImage('/last/1.jpg')]
+    const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+    localStorage.setItem('pictureBrowser.lastFolder', '/last')
+
+    renderHook(() => useDirectory({ api }))
+
+    await vi.waitFor(() => {
+      expect(api.loadDirectory).toHaveBeenCalledWith('/last')
+    })
+  })
+
+  it('does not restore the last folder when launched with a file', async () => {
+    const images = [makeImage('/initial/1.jpg')]
+    const api = makeApi({
+      loadDirectory: vi.fn(async () => images),
+      getInitialFilePath: vi.fn(async () => '/initial/1.jpg'),
+    })
+    localStorage.setItem('pictureBrowser.lastFolder', '/last')
+
+    renderHook(() => useDirectory({ api }))
+
+    await vi.waitFor(() => {
+      expect(api.loadDirectory).toHaveBeenCalledWith('/initial')
+    })
+    expect(api.loadDirectory).not.toHaveBeenCalledWith('/last')
+  })
+
+  it('persists the folder path on successful loads', async () => {
+    const images = [makeImage('/a/1.jpg')]
+    const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+    const { result } = renderHook(() => useDirectory({ api }))
+
+    await act(async () => {
+      await result.current.loadDirectory('/a')
+    })
+
+    expect(localStorage.getItem('pictureBrowser.lastFolder')).toBe('/a')
+  })
+
   it('loads images for the requested path', async () => {
     const images = [makeImage('/a/1.jpg'), makeImage('/a/2.jpg')]
     const api = makeApi({ loadDirectory: vi.fn(async () => images) })
