@@ -14,6 +14,7 @@ import { usePreviewWarmer } from './hooks/usePreviewWarmer'
 import { useSlideshow } from './hooks/useSlideshow'
 import { useViewerTransform } from './hooks/useViewerTransform'
 import { classifyDroppedPath } from './utils/drop'
+import { getEscapeAction } from './utils/escape'
 import { getDisplaySelectedIndex } from './utils/image'
 import { sortImages } from './utils/sort'
 
@@ -222,12 +223,24 @@ export default function App() {
         return
       }
 
+      // Modals own the keyboard while open — the focus trap handles their
+      // Escape — so nothing here may fire behind a dialog. (Previously Space
+      // toggled the slideshow and arrows flipped images invisibly behind
+      // open modals, and Escape both closed the dialog AND exited picture
+      // mode in one press.)
+      const anyModalOpen = isHelpOpen || isSlideshowConfigOpen || isTagFilterOpen
+      if (anyModalOpen) {
+        return
+      }
+
       switch (event.key) {
         case 'ArrowLeft':
+        case 'PageUp':
           event.preventDefault()
           goToPreviousImage()
           return
         case 'ArrowRight':
+        case 'PageDown':
           event.preventDefault()
           goToNextImage()
           return
@@ -239,16 +252,26 @@ export default function App() {
           event.preventDefault()
           selectFilteredIndex(filteredImages.length - 1)
           return
-        case 'Escape':
+        case 'F1':
           event.preventDefault()
-          if (isPictureMode) {
-            setIsPictureMode(false)
-          } else if (isHelpOpen) {
-            setIsHelpOpen(false)
-          } else if (isSlideshowPlaying) {
+          setIsHelpOpen(true)
+          return
+        case '?':
+          event.preventDefault()
+          setIsHelpOpen(true)
+          return
+        case 'Escape': {
+          event.preventDefault()
+          const action = getEscapeAction({ isSlideshowPlaying, isFullscreen, isPictureMode })
+          if (action === 'stop-slideshow') {
             setIsSlideshowPlaying(false)
+          } else if (action === 'exit-fullscreen') {
+            void handleToggleFullscreen()
+          } else if (action === 'exit-picture-mode') {
+            setIsPictureMode(false)
           }
           return
+        }
         case ' ': {
           const active = document.activeElement
           if (
