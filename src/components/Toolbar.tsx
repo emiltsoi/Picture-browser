@@ -134,7 +134,10 @@ export default function Toolbar({
           <button
             className="toolbar-button toolbar-button-secondary"
             onClick={() => onSortDirectionChange(sortDirection === 'asc' ? 'desc' : 'asc')}
+            aria-label={`Sorted ${sortDirection === 'asc' ? 'ascending' : 'descending'} — click to reverse`}
+            title={`Sorted ${sortDirection === 'asc' ? 'ascending' : 'descending'} — click to reverse`}
           >
+            <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'} </span>
             {sortDirection === 'asc' ? 'Ascending' : 'Descending'}
           </button>
         </div>

@@ -46,7 +46,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
       className={`thumbnail-card${isSelected ? ' thumbnail-card-selected' : ''}`}
       onClick={() => onSelect(index)}
       title={image.name}
-      role="listitem"
+      role="option"
       aria-selected={isSelected}
       aria-label={`${image.name} - ${formatResolution(image)}`}
     >
@@ -149,7 +149,7 @@ export default function Sidebar({
   return (
     <aside className="sidebar" role="complementary" aria-label="Image thumbnail list">
       <div className="sidebar-header">
-        <span>{statusText}</span>
+        <span aria-live="polite">{statusText}</span>
         {isLoading ? <span>Loading...</span> : null}
       </div>
       {isLoading ? (
@@ -181,7 +181,7 @@ export default function Sidebar({
           '--thumbnail-height': `${thumbnailSize.height}px`,
           visibility: isLoading ? 'hidden' : 'visible',
         } as React.CSSProperties}
-        role="list"
+        role="listbox"
         aria-label="Thumbnails"
       >
         {topSpacerHeight > 0 ? <div style={{ height: topSpacerHeight, flexShrink: 0 }} /> : null}
