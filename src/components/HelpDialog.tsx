@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react'
 import Modal from './Modal'
 
 interface HelpDialogProps {
@@ -6,6 +7,14 @@ interface HelpDialogProps {
 }
 
 export default function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
+  const [version, setVersion] = useState('')
+
+  useEffect(() => {
+    if (isOpen) {
+      void window.pictureBrowserAPI?.getVersion().then(setVersion)
+    }
+  }, [isOpen])
+
   if (!isOpen) {
     return null
   }
@@ -32,6 +41,7 @@ export default function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
           <p>Click a thumbnail: Select picture</p>
         </div>
       </div>
+      {version && <p className="help-version">Picture Browser v{version}</p>}
     </Modal>
   )
 }

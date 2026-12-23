@@ -919,3 +919,10 @@ button {
     padding: 8px 12px;
   }
 }
+
+.help-version {
+  margin: 18px 0 0;
+  color: #888;
+  font-size: 12px;
+  text-align: right;
+}

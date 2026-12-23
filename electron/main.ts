@@ -109,6 +109,7 @@ app.whenReady().then(() => {
   }
 
   ipcMain.handle('file:get-initial-path', () => initialFilePath || null)
+  ipcMain.handle('app:get-version', () => app.getVersion())
 
   ipcMain.handle('directory:pick', async () => {
     const result = await dialog.showOpenDialog({
