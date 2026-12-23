@@ -8,7 +8,8 @@ import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg } from './thumbnail-cache.js'
 import { initMetadataCache } from './metadata-cache.js'
 import { cleanupPreviewCache, getPreviewJpeg } from './preview-cache.js'
-import { createScheduler, TIER_INTERACTIVE, TIER_VISIBLE, TIER_BACKGROUND } from './scheduler.js'
+import { createScheduler } from './scheduler.js'
+import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -25,9 +26,6 @@ protocol.registerSchemesAsPrivileged([
 // image the user is looking at never waits behind background thumbnail churn.
 const scheduleDecode = createScheduler()
 
-function pathFromRequest(request: Request): string {
-  return new URL(request.url).searchParams.get('path') ?? ''
-}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -177,81 +175,16 @@ app.whenReady().then(() => {
     return mainWindow?.isFullScreen() ?? false
   })
 
-  // Full-size image: pbimg://local/?path=<encoded absolute path>
-  // This is a deliberate pass-through proxy of file:// — not redundant: in
-  // dev the renderer runs on http://localhost, which may not embed file://
-  // subresources, and custom schemes give uniform caching/referrer behavior
-  // across dev and production. pbthumb/pbprev build on the same foundation.
-  protocol.handle('pbimg', async (request) => {
-    const filePath = pathFromRequest(request)
-    if (!filePath || !isImageFile(filePath)) {
-      return new Response('Not found', { status: 404 })
-    }
-
-    try {
-      return await net.fetch(pathToFileURL(filePath).href)
-    } catch {
-      return new Response('Not found', { status: 404 })
-    }
-  })
-
-  // Thumbnail: pbthumb://local/?path=<encoded>&v=<mtime>. Canonical-sized in
-  // the cache; the renderer scales with CSS.
-  protocol.handle('pbthumb', async (request) => {
-    const url = new URL(request.url)
-    const filePath = url.searchParams.get('path') ?? ''
-
-    if (!filePath || !isImageFile(filePath)) {
-      return new Response('Not found', { status: 404 })
-    }
-
-    try {
-      const jpeg = await scheduleDecode(TIER_VISIBLE, () => getThumbnailJpeg(filePath))
-      // Versioned URLs (see pbprev) make immutable caching safe here too.
-      return new Response(new Uint8Array(jpeg), {
-        headers: { 'content-type': 'image/jpeg', 'cache-control': 'public, max-age=31536000, immutable' },
-      })
-    } catch {
-      return new Response('Not found', { status: 404 })
-    }
-  })
-
-  // Screen-size preview: pbprev://local/?path=<encoded>. Falls back to the
-  // original bytes when no preview can be produced (undecodable formats), so
-  // the renderer always gets something displayable from this scheme.
-  // bg=1 marks speculative prefetch traffic: it yields to interactive work.
-  protocol.handle('pbprev', async (request) => {
-    const url = new URL(request.url)
-    const filePath = url.searchParams.get('path') ?? ''
-    if (!filePath || !isImageFile(filePath)) {
-      return new Response('Not found', { status: 404 })
-    }
-
-    // bg=2 marks idle-time warming: speculative work that yields to everything.
-    // Neighbor prefetch deliberately uses the unmarked interactive URL — it is
-    // byte-identical to the display URL so a completed prefetch is a memory
-    // cache hit at arrival, and FIFO ordering already protects the image the
-    // user is waiting on (requested before any prefetch).
-    const isWarm = url.searchParams.get('bg') === '2'
-    const jpeg = await scheduleDecode(isWarm ? TIER_BACKGROUND : TIER_INTERACTIVE, () => getPreviewJpeg(filePath))
-    if (jpeg) {
-      // immutable is safe because the URL carries the file's mtime as a
-      // version param: overwritten content means a new URL, never a stale hit.
-      // Warming responses are no-store: their only purpose is triggering the
-      // server-side generation, and caching ~800KB per file in Chromium's HTTP
-      // cache as well would double storage and churn out the useful entries.
-      const cacheControl = isWarm ? 'no-store' : 'public, max-age=31536000, immutable'
-      return new Response(new Uint8Array(jpeg), {
-        headers: { 'content-type': 'image/jpeg', 'cache-control': cacheControl },
-      })
-    }
-
-    try {
-      return await net.fetch(pathToFileURL(filePath).href)
-    } catch {
-      return new Response('Not found', { status: 404 })
-    }
-  })
+  const protocolDeps = {
+    isImageFile,
+    fetchOriginalFile: (filePath: string) => net.fetch(pathToFileURL(filePath).href),
+    scheduleDecode,
+    getThumbnailJpeg,
+    getPreviewJpeg,
+  }
+  protocol.handle('pbimg', createPbimgHandler(protocolDeps))
+  protocol.handle('pbthumb', createPbthumbHandler(protocolDeps))
+  protocol.handle('pbprev', createPbprevHandler(protocolDeps))
 
   ipcMain.handle('tags:read-index', async (_event, directoryPath: string) => {
     try {

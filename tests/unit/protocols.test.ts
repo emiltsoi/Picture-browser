@@ -1,0 +1,118 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createPbimgHandler, createPbthumbHandler, createPbprevHandler, type ProtocolDeps } from '../../electron/protocols.js'
+import { TIER_BACKGROUND, TIER_INTERACTIVE, TIER_VISIBLE } from '../../electron/scheduler.js'
+
+function makeDeps(overrides: Partial<ProtocolDeps> = {}): ProtocolDeps {
+  return {
+    isImageFile: vi.fn((filePath: string) => /\.(jpe?g|png|gif|webp)$/i.test(filePath)),
+    fetchOriginalFile: vi.fn(async () => new Response('original-bytes', { status: 200 })),
+    // Tests assert tier selection by capturing it; the task just runs.
+    scheduleDecode: vi.fn(<T>(_tier: number, run: () => Promise<T>) => run()),
+    getThumbnailJpeg: vi.fn(async () => Buffer.from('thumb-jpeg')),
+    getPreviewJpeg: vi.fn(async () => Buffer.from('preview-jpeg')),
+    ...overrides,
+  }
+}
+
+function request(url: string): Request {
+  return new Request(url)
+}
+
+const IMAGE_URL = `pbimg://local/?path=${encodeURIComponent('/img/a.jpg')}`
+const PREV_URL = `pbprev://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123`
+const THUMB_URL = `pbthumb://local/?path=${encodeURIComponent('/img/a.jpg')}&v=123`
+
+describe('protocol handlers', () => {
+  let deps: ProtocolDeps
+
+  beforeEach(() => {
+    deps = makeDeps()
+  })
+
+  describe('pbimg', () => {
+    it('streams original bytes for a valid image path', async () => {
+      const response = await createPbimgHandler(deps)(request(IMAGE_URL))
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('original-bytes')
+    })
+
+    it('rejects non-image extensions and missing paths', async () => {
+      const handler = createPbimgHandler(deps)
+      expect((await handler(request(`pbimg://local/?path=${encodeURIComponent('/docs/evil.exe')}`))).status).toBe(404)
+      expect((await handler(request('pbimg://local/'))).status).toBe(404)
+    })
+
+    it('returns 404 when the file cannot be read', async () => {
+      deps.fetchOriginalFile = vi.fn(async () => {
+        throw new Error('ENOENT')
+      })
+      expect((await createPbimgHandler(deps)(request(IMAGE_URL))).status).toBe(404)
+    })
+  })
+
+  describe('pbthumb', () => {
+    it('serves the jpeg with immutable caching at visible priority', async () => {
+      const response = await createPbthumbHandler(deps)(request(THUMB_URL))
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('content-type')).toBe('image/jpeg')
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      expect(deps.scheduleDecode).toHaveBeenCalledWith(TIER_VISIBLE, expect.any(Function))
+    })
+
+    it('rejects non-image paths', async () => {
+      const url = `pbthumb://local/?path=${encodeURIComponent('/docs/evil.exe')}&v=1`
+      expect((await createPbthumbHandler(deps)(request(url))).status).toBe(404)
+    })
+
+    it('returns 404 when generation fails', async () => {
+      deps.getThumbnailJpeg = vi.fn(async () => {
+        throw new Error('undecodable')
+      })
+      expect((await createPbthumbHandler(deps)(request(THUMB_URL))).status).toBe(404)
+    })
+  })
+
+  describe('pbprev', () => {
+    it('serves the preview at interactive priority with immutable caching', async () => {
+      const response = await createPbprevHandler(deps)(request(PREV_URL))
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      expect(deps.scheduleDecode).toHaveBeenCalledWith(TIER_INTERACTIVE, expect.any(Function))
+    })
+
+    it('schedules warming traffic at background priority with no-store', async () => {
+      const response = await createPbprevHandler(deps)(request(`${PREV_URL}&bg=2`))
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(deps.scheduleDecode).toHaveBeenCalledWith(TIER_BACKGROUND, expect.any(Function))
+    })
+
+    it('falls back to original bytes when no preview can be produced', async () => {
+      deps.getPreviewJpeg = vi.fn(async () => null)
+
+      const response = await createPbprevHandler(deps)(request(PREV_URL))
+
+      expect(response.status).toBe(200)
+      expect(await response.text()).toBe('original-bytes')
+      expect(deps.fetchOriginalFile).toHaveBeenCalledWith('/img/a.jpg')
+    })
+
+    it('returns 404 when neither preview nor original is available', async () => {
+      deps.getPreviewJpeg = vi.fn(async () => null)
+      deps.fetchOriginalFile = vi.fn(async () => {
+        throw new Error('ENOENT')
+      })
+
+      expect((await createPbprevHandler(deps)(request(PREV_URL))).status).toBe(404)
+    })
+
+    it('rejects non-image paths before touching the scheduler', async () => {
+      const url = `pbprev://local/?path=${encodeURIComponent('/docs/evil.exe')}`
+      expect((await createPbprevHandler(deps)(request(url))).status).toBe(404)
+      expect(deps.scheduleDecode).not.toHaveBeenCalled()
+    })
+  })
+})
