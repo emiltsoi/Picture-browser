@@ -7,7 +7,8 @@ import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './fil
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg, readThumbnailByIdentity } from './thumbnail-cache.js'
 import { initMetadataCache } from './metadata-cache.js'
-import { cleanupPreviewCache, getPreviewJpeg, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
+import { cleanupPreviewCache, getPreviewJpeg, hasPreviewByIdentity, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
+import { createPreviewWarmer } from './warming.js'
 import { createScheduler } from './scheduler.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
@@ -159,6 +160,24 @@ app.whenReady().then(() => {
       return []
     }
     return loadImageDimensions(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
+  })
+
+  const previewWarmer = createPreviewWarmer({ hasPreviewByIdentity, scheduleDecode, getPreviewJpeg })
+  ipcMain.handle('previews:warm', (_event, items: unknown) => {
+    if (!Array.isArray(items)) {
+      return
+    }
+    // Defensive shape check: this rides the IPC boundary.
+    const valid = items.filter(
+      (item): item is { path: string; mtime: number; size: number } =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as { path?: unknown }).path === 'string' &&
+        typeof (item as { mtime?: unknown }).mtime === 'number' &&
+        typeof (item as { size?: unknown }).size === 'number' &&
+        isImageFile((item as { path: string }).path),
+    )
+    previewWarmer.warm(valid)
   })
 
   ipcMain.handle('window:toggle-fullscreen', () => {

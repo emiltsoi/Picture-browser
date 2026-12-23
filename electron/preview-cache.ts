@@ -103,6 +103,18 @@ export function readPreviewByIdentity(filePath: string, mtime: number, size: num
   return readCachedPreview(getPreviewCacheKey(filePath, mtime, size))
 }
 
+// Existence check without reading the bytes — what warming wants: the cached
+// payload is irrelevant, only whether generation is needed. Cheap enough
+// (a single local stat) to walk a whole album per invocation.
+export async function hasPreviewByIdentity(filePath: string, mtime: number, size: number): Promise<boolean> {
+  try {
+    await fs.access(path.join(getPreviewCacheDir(), `${getPreviewCacheKey(filePath, mtime, size)}.jpg`))
+    return true
+  } catch {
+    return false
+  }
+}
+
 // Reads the cached preview only when it is valid for the file's current
 // content — the cheap fast path (a stat plus a small read, no decoding).
 // Null means either no valid cache entry exists or the file is unreadable.

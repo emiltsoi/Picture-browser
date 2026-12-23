@@ -181,7 +181,7 @@ export default function App() {
     onStop: () => setIsSlideshowPlaying(false),
   })
 
-  usePreviewWarmer(filteredImages, isPictureMode ? displaySelectedIndex : null)
+  usePreviewWarmer(filteredImages, displaySelectedIndex)
 
   async function handleToggleFullscreen() {
     if (!api) {

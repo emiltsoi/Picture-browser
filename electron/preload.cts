@@ -8,6 +8,8 @@ const api = {
     ipcRenderer.invoke('directory:load', directoryPath) as Promise<ImageItem[] | null>,
   loadMetadata: (paths: string[]) =>
     ipcRenderer.invoke('directory:load-metadata', paths) as Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>>,
+  warmPreviews: (items: Array<{ path: string; mtime: number; size: number }>) =>
+    ipcRenderer.invoke('previews:warm', items) as Promise<void>,
   loadDimensions: (paths: string[]) =>
     ipcRenderer.invoke('directory:load-dimensions', paths) as Promise<Array<{ path: string; width: number | null; height: number | null }>>,
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen') as Promise<boolean>,
