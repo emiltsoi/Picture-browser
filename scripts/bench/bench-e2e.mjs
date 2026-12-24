@@ -64,7 +64,12 @@ async function main() {
   const spawnTime = performance.now()
   const child = spawn(
     electronExe,
-    ['.', `--remote-debugging-port=${PORT}`, `--user-data-dir=${benchUserData}`, imageFile],
+    // Occlusion throttling: bench windows open unfocused on Windows (focus-
+    // stealing prevention), and Chromium throttles occluded renderers to
+    // ~1fps frame production — image decode completion then quantumizes to
+    // exactly 1000ms and every measurement is garbage. These flags keep the
+    // renderer unthrottled regardless of window visibility.
+    ['.', `--remote-debugging-port=${PORT}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', `--user-data-dir=${benchUserData}`, imageFile],
     {
       env,
       stdio: 'ignore',

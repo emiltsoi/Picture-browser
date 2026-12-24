@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.4] - 2026-12-25
+
+Hardening release — fifteen correctness fixes from an independent code review, plus tooling that makes the next review redundant.
+
+### Fixed
+- **Sidebar scroll lock**: the filmstrip re-centered on the selection in response to *any* scroll — you literally could not scroll away from the current image. It now re-centers only when the selection actually changes
+- **Status invisible in picture mode**: the error banner and slideshow indicator layered underneath the picture-mode stage; both now sit on a proper notification rung of the z-index scale
+- **Zombie slideshow**: emptying the image list stopped the timer but left the "Slideshow playing" indicator running forever
+- **One corrupt tag index took the whole folder down with it** — tag data now fails independently of the folder load
+- **Hotkeys fired inside selects and on modified combos**: Ctrl+F typeahead, arrow keys in dropdowns, and Alt/Ctrl/Meta combinations no longer trigger navigation or the slideshow
+- **Files at drive roots opened the wrong folder**: the parent of `C:\photo.jpg` resolved drive-*relative* instead of to `C:\` — and the test suite was verifying a copy of the logic rather than the real thing
+- **Replaced files kept showing stale bytes** for the rest of the session: original-image URLs now carry content identity like the cache tiers do
+- **Crash-corrupted caches**: a mid-write crash left truncated JPEGs that then served as valid cache hits. All cache writes are atomic now, undecodable files no longer poison the thumbnail cache, and zero-length entries self-heal
+- **Metadata cache lost the last seconds of work on quit** and a failed flush was never retried; quit now flushes pending entries exactly once
+- **Decode scheduler lane leak**: synchronously-throwing tasks leaked their lane permanently — enough of them silently starved thumbnails and warming
+- **Stuck spinner on memory-cached images**: the loading-state reset could fire *after* the load event, leaving the spinner up and dimensions zeroed forever
+- **"No images loaded" lies**: filters that exclude everything now say so — with a Clear filters button — instead of claiming no folder is open
+- **Descending sorts reversed ties**: equal-sized files appeared backwards
+- **Modal close dropped focus to `<body>`**, stranding keyboard users; focus now returns to whatever had it before the dialog opened
+
+### Tooling
+- **Tests are typechecked now** — wiring that in surfaced 28 latent type errors, all fixed
+- **CI runs the production build** and **measures coverage** (baseline: 58% statements, report as artifact; no thresholds to game)
+- Copied-implementation tests rewired to import the real modules; a phantom test file describing a nonexistent function was deleted
+- Stale planning documents closed out
+
 ## [1.4.3] - 2026-12-24
 
 UX overhaul release — fifteen cold-read findings addressed, from broken promises to missing affordances.
