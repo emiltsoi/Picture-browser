@@ -1,4 +1,5 @@
 import { TIER_BACKGROUND } from './scheduler.js'
+import { normaliseCachePath } from './utils.js'
 
 // Main-process preview warming. The renderer sends the distance-ordered
 // candidate list once per position change; this module then walks it serially,
@@ -17,6 +18,13 @@ import { TIER_BACKGROUND } from './scheduler.js'
 // walk. Stale walks stop mattering because the expensive per-item step checks
 // the generation counter first — directory changes never waste network I/O
 // generating previews for folders the user has already left.
+//
+// Throughput: the walk submits generations to the scheduler in bounded batches
+// instead of awaiting each item serially, so the scheduler's background lanes
+// are actually used. Existence checks are memoised per content identity, so a
+// re-walk after a navigation costs nothing beyond the memo lookup.
+const MAX_IN_FLIGHT = 4
+const MEMO_LIMIT = 5000
 
 export interface WarmItem {
   path: string
@@ -38,31 +46,64 @@ export interface PreviewWarmer {
 
 export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
   let generation = 0
+  // Content-identity memo of existence checks: key is the normalised path plus
+  // the (mtime, size) pair, so a changed file can never hit a stale memo.
+  const memo = new Map<string, boolean>()
+  // Semaphore keeping the walk at most MAX_IN_FLIGHT generations in flight.
+  let inFlight = 0
+  const waiters: Array<() => void> = []
+  function release() {
+    inFlight--
+    const waiter = waiters.shift()
+    if (waiter) {
+      waiter()
+    }
+  }
+  async function acquire() {
+    if (inFlight >= MAX_IN_FLIGHT) {
+      await new Promise<void>((resolve) => waiters.push(resolve))
+    }
+    inFlight++
+  }
+
+  async function exists(item: WarmItem): Promise<boolean> {
+    const key = `${normaliseCachePath(item.path)}|${item.mtime}|${item.size}`
+    const memoised = memo.get(key)
+    if (memoised !== undefined) {
+      return memoised
+    }
+    let result = false
+    try {
+      result = await deps.hasPreviewByIdentity(item.path, item.mtime, item.size)
+    } catch {
+      // Existence check itself failed — treat as missing and try to generate.
+      result = false
+    }
+    if (memo.size >= MEMO_LIMIT) {
+      memo.clear()
+    }
+    memo.set(key, result)
+    return result
+  }
 
   async function walk(items: WarmItem[], myGeneration: number): Promise<void> {
     for (const item of items) {
       if (myGeneration !== generation) {
         return
       }
-      try {
-        // Identity-keyed existence check: already-warm files cost a single
-        // local cache stat, so even a full re-walk of the album after every
-        // navigation is near-free and no dedup bookkeeping is needed.
-        if (await deps.hasPreviewByIdentity(item.path, item.mtime, item.size)) {
-          continue
-        }
-      } catch {
-        // Existence check itself failed — treat as missing and try to generate.
+      if (await exists(item)) {
+        continue
       }
       if (myGeneration !== generation) {
         return
       }
-      try {
-        await deps.scheduleDecode(TIER_BACKGROUND, () => deps.getPreviewJpeg(item.path))
-      } catch {
-        // Undecodable or unreadable files are simply skipped — warming is
-        // speculative and must never surface errors.
-      }
+      await acquire()
+      deps
+        .scheduleDecode(TIER_BACKGROUND, () => deps.getPreviewJpeg(item.path))
+        .then(release, release)
+    }
+    while (inFlight > 0) {
+      await new Promise<void>((resolve) => waiters.push(resolve))
     }
   }
 

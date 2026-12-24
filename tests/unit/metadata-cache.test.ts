@@ -11,6 +11,7 @@ import {
   initMetadataCache,
   resetMetadataCacheForTests,
 } from '../../electron/metadata-cache.js'
+import { normaliseCachePath } from '../../electron/utils.js'
 
 vi.mock('electron', () => {
   const electron = {
@@ -96,7 +97,8 @@ describe('metadata cache', () => {
       expect(mockFs.rename).toHaveBeenCalledWith(tmpPath, cachePath)
 
       const written = JSON.parse(mockFs.writeFile.mock.calls[0][1] as string)
-      expect(written['/img/a.jpg']).toEqual([100, 1000, 1920, 1080])
+      // Snapshot keys are normalised cache paths, not the raw caller path.
+      expect(written[normaliseCachePath('/img/a.jpg')]).toEqual([100, 1000, 1920, 1080])
     })
 
     it('writes nothing when the cache is clean', async () => {
@@ -117,7 +119,7 @@ describe('metadata cache', () => {
       // still carries the entry that the failed write lost.
       await flushMetadataCache()
       const written = JSON.parse(mockFs.writeFile.mock.calls[1][1] as string)
-      expect(written['/img/a.jpg']).toEqual([100, 1000, 1920, 1080])
+      expect(written[normaliseCachePath('/img/a.jpg')]).toEqual([100, 1000, 1920, 1080])
       expect(hasPendingMetadataFlush()).toBe(false)
 
       consoleSpy.mockRestore()

@@ -2,6 +2,7 @@ import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { writeFileAtomic } from './fs-utils.js'
+import { normaliseCachePath } from './utils.js'
 
 // Persistent cache of image dimensions keyed by absolute file path.
 // Dimensions are invariant for an unchanged file, so a validated hit means the
@@ -38,8 +39,9 @@ async function loadFromDisk(): Promise<void> {
     for (const [filePath, [size, mtimeMs, width, height]] of Object.entries(serialized)) {
       // Non-destructive merge: entries written by the current session during
       // the load window are scan-fresh and always win over disk data.
-      if (!entries.has(filePath)) {
-        entries.set(filePath, { size, mtimeMs, width, height })
+      const key = normaliseCachePath(filePath)
+      if (!entries.has(key)) {
+        entries.set(key, { size, mtimeMs, width, height })
       }
     }
   } catch {
@@ -67,7 +69,7 @@ export function getCachedDimensions(
   size: number,
   mtimeMs: number,
 ): { width: number | null; height: number | null } | null {
-  const entry = entries.get(filePath)
+  const entry = entries.get(normaliseCachePath(filePath))
   if (!entry || entry.size !== size || entry.mtimeMs !== mtimeMs) {
     return null
   }
@@ -81,10 +83,11 @@ export function setCachedDimensions(
   width: number | null,
   height: number | null,
 ): void {
-  if (entries.has(filePath)) {
-    entries.delete(filePath)
+  const key = normaliseCachePath(filePath)
+  if (entries.has(key)) {
+    entries.delete(key)
   }
-  entries.set(filePath, { size, mtimeMs, width, height })
+  entries.set(key, { size, mtimeMs, width, height })
 
   // Map insertion order doubles as age order — evict the oldest entries.
   while (entries.size > MAX_ENTRIES) {

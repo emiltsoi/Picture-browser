@@ -57,16 +57,22 @@ describe('preview warmer', () => {
   })
 
   it('a superseding warm call cancels the previous walk', async () => {
-    // Gate the first generation so the walk is parked mid-item when the
-    // superseding call arrives.
+    // Gate the existence check of the second item so the walk is parked
+    // mid-walk when the superseding call arrives: the first item has already
+    // been submitted, the second never is.
     let release = (): void => {}
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
     const { deps, generated } = makeDeps({
+      hasPreviewByIdentity: vi.fn(async (filePath: string) => {
+        if (filePath === '/first-2.jpg') {
+          await gate
+        }
+        return false
+      }),
       getPreviewJpeg: vi.fn(async (filePath: string) => {
         generated.push(filePath)
-        await gate
         return Buffer.from('jpeg')
       }),
     })
@@ -79,7 +85,7 @@ describe('preview warmer', () => {
     await flush()
 
     // The first walk noticed its generation was stale right after the gated
-    // item: first-2 is never generated.
+    // existence check: first-2 is never generated.
     expect(generated).not.toContain('/first-2.jpg')
     expect(generated).toContain('/second-1.jpg')
   })
@@ -112,7 +118,7 @@ describe('preview warmer', () => {
     expect(generated).toEqual(['/a.jpg'])
   })
 
-  it('serializes generation — never overlaps items', async () => {
+  it('batches generation up to the in-flight cap — parallel, never unbounded', async () => {
     let concurrent = 0
     let maxConcurrent = 0
     const { deps } = makeDeps({
@@ -124,9 +130,25 @@ describe('preview warmer', () => {
         return Buffer.from('jpeg')
       }),
     })
-    createPreviewWarmer(deps).warm([item('/a.jpg'), item('/b.jpg'), item('/c.jpg')])
+    const items = Array.from({ length: 8 }, (_, i) => item(`/a/${i}.jpg`))
+    createPreviewWarmer(deps).warm(items)
     await flush()
 
-    expect(maxConcurrent).toBe(1)
+    // The round-2 finding was serialisation: one item at a time, so the
+    // scheduler's background lanes sat idle. Batching must overlap work up
+    // to the cap and no further.
+    expect(maxConcurrent).toBeGreaterThan(1)
+    expect(maxConcurrent).toBeLessThanOrEqual(4)
+  })
+
+  it('memoises existence checks so a re-walk costs nothing', async () => {
+    const { deps } = makeDeps()
+    const warmer = createPreviewWarmer(deps)
+    warmer.warm([item('/a.jpg'), item('/b.jpg')])
+    await flush()
+    warmer.warm([item('/a.jpg'), item('/b.jpg')])
+    await flush()
+
+    expect(deps.hasPreviewByIdentity).toHaveBeenCalledTimes(2)
   })
 })

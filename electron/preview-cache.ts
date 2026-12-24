@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { writeFileAtomic } from './fs-utils.js'
+import { normaliseCachePath } from './utils.js'
 import {
   THUMBNAIL_CANONICAL_HEIGHT,
   THUMBNAIL_CANONICAL_WIDTH,
@@ -26,7 +27,7 @@ export function getPreviewCacheDir(): string {
 // Keyed by identity of file content only — the output size is canonical,
 // so unlike thumbnails there is one cache entry per file, ever.
 export function getPreviewCacheKey(filePath: string, mtime: number, size: number): string {
-  return crypto.createHash('sha256').update(`${filePath}|${mtime}|${size}`).digest('hex')
+  return crypto.createHash('sha256').update(`${normaliseCachePath(filePath)}|${mtime}|${size}`).digest('hex')
 }
 
 export async function readCachedPreview(cacheKey: string): Promise<Buffer | null> {

@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { writeFileAtomic } from './fs-utils.js'
+import { mapWithConcurrency, normaliseCachePath } from './utils.js'
 
 // Thumbnails are generated at one canonical size regardless of the size
 // selected in the UI: the browser scales them down losslessly, and a single
@@ -51,7 +52,7 @@ export function getThumbnailCacheDir() {
 export function getThumbnailCacheKey(filePath: string, mtime: number, size: number) {
   const hash = crypto
     .createHash('sha256')
-    .update(`${filePath}|${mtime}|${size}`)
+    .update(`${normaliseCachePath(filePath)}|${mtime}|${size}`)
     .digest('hex')
   return hash
 }
@@ -90,18 +91,19 @@ export async function cleanupThumbnailCache(maxAgeDays = 30): Promise<void> {
   try {
     const cacheDir = getThumbnailCacheDir()
     const entries = await fs.readdir(cacheDir)
-    const now = Date.now()
-    const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000
+  const now = Date.now()
+  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000
 
-    await Promise.all(
-      entries.map(async (entry) => {
-        const entryPath = path.join(cacheDir, entry)
-        const stats = await fs.stat(entryPath)
-        if (now - stats.mtimeMs > maxAgeMs) {
-          await fs.unlink(entryPath)
-        }
-      })
-    )
+  // Bounded concurrency: an unbounded Promise.all over tens of thousands of
+  // entries exhausts the libuv threadpool on Windows and surfaces as EMFILE
+  // inside the swallow below.
+  await mapWithConcurrency(entries, 32, async (entry) => {
+    const entryPath = path.join(cacheDir, entry)
+    const stats = await fs.stat(entryPath)
+    if (now - stats.mtimeMs > maxAgeMs) {
+      await fs.unlink(entryPath)
+    }
+  })
   } catch {
     // Cache directory may not exist yet; ignore errors
   }
