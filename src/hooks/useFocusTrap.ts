@@ -20,13 +20,17 @@ export function useFocusTrap(isOpen: boolean, onClose: () => void) {
     // unmounted while the modal was open.
     const previouslyFocused = document.activeElement instanceof HTMLElement ? document.activeElement : null
 
-    const focusableElements = container.querySelectorAll(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    )
-    const firstElement = focusableElements[0] as HTMLElement | undefined
-    const lastElement = focusableElements[focusableElements.length - 1] as HTMLElement | undefined
+    // Queried fresh at every Tab press rather than snapshotted on open:
+    // dialog content can change while open (validation errors, conditional
+    // controls), and a stale snapshot wraps focus to detached or wrong
+    // elements. The query is cheap at human keypress speed. Disabled
+    // controls are excluded — they can't receive focus, so wrapping to one
+    // would silently drop focus instead of cycling.
+    const focusableSelector =
+      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    const focusableElements = () => Array.from(container.querySelectorAll<HTMLElement>(focusableSelector))
 
-    firstElement?.focus()
+    focusableElements()[0]?.focus()
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -35,6 +39,10 @@ export function useFocusTrap(isOpen: boolean, onClose: () => void) {
       }
 
       if (event.key !== 'Tab') return
+
+      const elements = focusableElements()
+      const firstElement = elements[0]
+      const lastElement = elements[elements.length - 1]
 
       if (event.shiftKey) {
         if (document.activeElement === firstElement) {

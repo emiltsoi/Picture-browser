@@ -88,6 +88,56 @@ describe('useFocusTrap', () => {
     }).not.toThrow()
   })
 
+  it('wraps to dynamically added elements rather than the open-time snapshot', () => {
+    // The dialog gains a button after opening. Tab-wrapping must use the
+    // live element set — the snapshot taken at open time is stale.
+    function DynamicHarness() {
+      const [extra, setExtra] = useState(false)
+      const trapRef = useFocusTrap(true, () => {})
+      return (
+        <div ref={trapRef}>
+          <button type="button" data-testid="dyn-first">First</button>
+          <button type="button" data-testid="dyn-add" onClick={() => setExtra(true)}>
+            Add
+          </button>
+          {extra ? (
+            <button type="button" data-testid="dyn-late">Late addition</button>
+          ) : null}
+        </div>
+      )
+    }
+
+    render(<DynamicHarness />)
+    fireEvent.click(screen.getByTestId('dyn-add'))
+
+    const late = screen.getByTestId('dyn-late')
+    late.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByTestId('dyn-first'))
+  })
+
+  it('excludes disabled controls from the wrap cycle', () => {
+    function DisabledHarness() {
+      const trapRef = useFocusTrap(true, () => {})
+      return (
+        <div ref={trapRef}>
+          <button type="button" data-testid="dis-first">First</button>
+          <button type="button" data-testid="dis-last" disabled>
+            Disabled last
+          </button>
+        </div>
+      )
+    }
+
+    render(<DisabledHarness />)
+    // Only one enabled element exists, so it is both first and last:
+    // Tab from it must wrap to itself, not attempt the disabled button.
+    const first = screen.getByTestId('dis-first')
+    first.focus()
+    fireEvent.keyDown(document, { key: 'Tab' })
+    expect(document.activeElement).toBe(first)
+  })
+
   it('calls onClose when Escape is pressed', () => {
     const onClose = vi.fn()
     function EscapeHarness() {
