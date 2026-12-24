@@ -88,4 +88,33 @@ describe('useImageLoader', () => {
     expect(result.current.naturalImageSize).toEqual({ width: 0, height: 0 })
     expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F2.jpg&v=1000&sz=1')
   })
+
+  it('a load event right after navigation leaves correct final state', () => {
+    // The memory-cached fast path: the load dispatch can race React's passive
+    // effects in a real browser. The render-time reset must already have
+    // happened, so the handler's state is final. (The test environment
+    // flushes effects eagerly, so this pins the behavioral invariant rather
+    // than reproducing the task-queue ordering itself.)
+    const first = makeImage('/a/1.jpg')
+    const second = makeImage('/a/2.jpg')
+    const { result, rerender } = renderLoader({ selectedImage: first, filteredImages: [first, second] })
+
+    rerender({ selectedImage: second, filteredImages: [first, second] })
+
+    const img = { naturalWidth: 1024, naturalHeight: 768, getBoundingClientRect: () => ({ width: 640 }) }
+    act(() => {
+      result.current.onImageLoad({ currentTarget: img } as unknown as React.SyntheticEvent<HTMLImageElement>)
+    })
+
+    expect(result.current.isImageLoading).toBe(false)
+    expect(result.current.naturalImageSize).toEqual({ width: 1024, height: 768 })
+  })
+
+  it('is loading from the very first render when an image is initially selected', () => {
+    const image = makeImage('/a/1.jpg')
+    const { result } = renderLoader({ selectedImage: image, filteredImages: [image] })
+
+    expect(result.current.isImageLoading).toBe(true)
+    expect(result.current.naturalImageSize).toEqual({ width: 0, height: 0 })
+  })
 })
