@@ -18,6 +18,7 @@ import { classifyDroppedPath } from './utils/drop'
 import { getTagEntry } from './utils/tags'
 import { getEscapeAction } from './utils/escape'
 import { normalizeSlideshowConfig } from './utils/slideshow'
+import { shouldIgnoreKeyEvent } from './utils/keyboard'
 import { getDisplaySelectedIndex } from './utils/image'
 import { sortImages } from './utils/sort'
 
@@ -228,11 +229,9 @@ export default function App() {
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
     keyHandlerRef.current = (event: KeyboardEvent) => {
-      const target = event.target as HTMLElement | null
-      const tagName = target?.tagName ?? ''
-      const isTyping = tagName === 'INPUT' || tagName === 'TEXTAREA' || target?.isContentEditable
-
-      if (isTyping) {
+      // Text controls, selects, and modified combos own their keys —
+      // bare-key bindings only.
+      if (shouldIgnoreKeyEvent(event)) {
         return
       }
 
