@@ -2,7 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { TagIndex } from './types.js'
+import type { DirectoryLoadResult, TagIndex } from './types.js'
 import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './file-types.js'
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg, readThumbnailByIdentity } from './thumbnail-cache.js'
@@ -269,13 +269,15 @@ app.whenReady().then(() => {
     return result.filePaths[0]
   })
 
-  ipcMain.handle('directory:load', async (_event, directoryPath: string) => {
+  // The explicit return-type annotation is the contract: returning the bare
+  // array here once compiled cleanly while every renderer-side load failed.
+  ipcMain.handle('directory:load', async (_event, directoryPath: string): Promise<DirectoryLoadResult> => {
     try {
       const images = await scanDirectory(directoryPath)
       // Arm the watcher only on success: a failed load keeps the user's
       // previous session — and the previous folder is what needs watching.
       directoryWatcher.watch(directoryPath)
-      return images
+      return { ok: true, images }
     } catch (error) {
       // Discriminated result: the renderer needs the reason, not a bare null,
       // to tell "not a directory" from "permission denied" from "gone".

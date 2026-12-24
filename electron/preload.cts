@@ -1,13 +1,13 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { ImageItem, TagIndex } from './types.js'
+import type { DirectoryLoadResult, TagIndex } from './types.js'
 
 const api = {
   pickDirectory: (defaultPath?: string) => ipcRenderer.invoke('directory:pick', defaultPath) as Promise<string | null>,
   pickImageFile: (defaultPath?: string) => ipcRenderer.invoke('file:pick-image', defaultPath) as Promise<string | null>,
   loadDirectory: (directoryPath: string) =>
-    ipcRenderer.invoke('directory:load', directoryPath) as Promise<ImageItem[] | null>,
+    ipcRenderer.invoke('directory:load', directoryPath) as Promise<DirectoryLoadResult>,
   loadMetadata: (paths: string[]) =>
-    ipcRenderer.invoke('directory:load-metadata', paths) as Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>>,
+    ipcRenderer.invoke('directory:load-metadata', paths) as Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null; mimeType: string; isAnimated: boolean }>>,
   warmPreviews: (items: Array<{ path: string; mtime: number; size: number }>) =>
     ipcRenderer.invoke('previews:warm', items) as Promise<void>,
   loadDimensions: (paths: string[]) =>

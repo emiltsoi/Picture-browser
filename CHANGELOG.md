@@ -5,9 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.6] - 2026-12-25
+
+Hotfix — **v1.4.5 could not load any folder at all** and should not be used.
+
+### Fixed
+- **`directory:load` returned the bare images array on the success path** while the renderer expected the new discriminated `{ ok, images }` shape — so every load was treated as a failure. The round-4 wave changed both sides of the contract but not the wire between them: unit tests mocked both ends in the new shape, `ipcMain.handle` is untyped, and the pre-release smoke test was accidentally run against the previously installed binary, so nothing caught it. The handler now carries an explicit `DirectoryLoadResult` return-type annotation — the mismatch is a compile error from here on — and the preload boundary casts were brought in line with the real contract
+
 ## [1.4.5] - 2026-12-25
 
-The review-round release: file watching, shell hardening, error fidelity, cache and warming throughput — plus test coverage of the composition core (60% → 76% lines).
+The review-round release: file watching, shell hardening, error fidelity, cache and warming throughput — plus test coverage of the composition core (60% → 76% lines). **Broken: see 1.4.6.**
 
 ### Added
 - **File watching**: the loaded folder is watched (debounced, best-effort) and reloads itself when it changes on disk — same-folder reloads keep content on screen and preserve the selection by path; events during an in-flight load coalesce into one trailing reload
