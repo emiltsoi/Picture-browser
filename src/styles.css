@@ -58,6 +58,7 @@
   --z-base: 1;
   --z-sticky: 10;
   --z-overlay: 50;
+  --z-notification: 75;
   --z-modal: 100;
 
   /* Font Override Rationale: Inter is used for a neutral/standard utility tool feel.
@@ -407,7 +408,10 @@ button {
   padding: 0;
   background: #000000;
   scrollbar-width: none;
-  z-index: var(--z-modal);
+  /* Overlay, not modal: dialogs (help, slideshow settings) must still
+     paint above the picture-mode stage, while transient status (error
+     banner, slideshow indicator) sits between the two. */
+  z-index: var(--z-overlay);
 }
 
 .viewer-stage-picture-mode::-webkit-scrollbar {
@@ -702,6 +706,7 @@ button {
   left: 20px;
   right: 20px;
   bottom: 20px;
+  z-index: var(--z-notification);
   padding: 12px 14px;
   border-radius: var(--radius-lg);
   background: rgba(127, 29, 29, 0.92);
@@ -1007,7 +1012,7 @@ button {
   letter-spacing: 0.04em;
   opacity: 0.45;
   pointer-events: none;
-  z-index: 30;
+  z-index: var(--z-notification);
 }
 
 .slideshow-indicator-flash {
