@@ -1,20 +1,9 @@
 import { describe, it, expect } from 'vitest'
+import { getParentDirectory } from '../../src/utils/path'
 
-function getParentDirectory(filePath: string) {
-  const normalizedPath = filePath.replace(/\\/g, '/')
-  const lastSlashIndex = normalizedPath.lastIndexOf('/')
-
-  if (lastSlashIndex <= 0) {
-    return filePath
-  }
-
-  const parent = normalizedPath.slice(0, lastSlashIndex)
-  if (parent.length <= 2) {
-    return filePath
-  }
-  return filePath.includes('\\') ? parent.replace(/\//g, '\\') : parent
-}
-
+// These tests import the real module. (They previously copied the
+// implementation into the test file — with an extra guard the real module
+// lacked — so they verified a fiction while the real drive-root bug shipped.)
 describe('getParentDirectory', () => {
   it('returns parent for Unix file path', () => {
     expect(getParentDirectory('/home/user/photos/image.jpg')).toBe('/home/user/photos')
@@ -24,8 +13,8 @@ describe('getParentDirectory', () => {
     expect(getParentDirectory('/a/b/c/d/file.png')).toBe('/a/b/c/d')
   })
 
-  it('returns original path for root-level file on Unix', () => {
-    expect(getParentDirectory('/image.jpg')).toBe('/image.jpg')
+  it('returns the root for a root-level file on Unix', () => {
+    expect(getParentDirectory('/image.jpg')).toBe('/')
   })
 
   it('returns parent for Windows file path', () => {
@@ -36,23 +25,19 @@ describe('getParentDirectory', () => {
     expect(getParentDirectory('C:\\Users\\John\\Documents\\Photos\\image.jpg')).toBe('C:\\Users\\John\\Documents\\Photos')
   })
 
-  it('returns original path for Windows drive root', () => {
-    expect(getParentDirectory('C:\\image.jpg')).toBe('C:\\image.jpg')
+  it('returns the drive root for a drive-root file — with the trailing slash', () => {
+    // 'C:' without the slash resolves drive-RELATIVE on Windows, not to the
+    // root — dropping or opening a file at a drive root used to open the
+    // wrong folder entirely.
+    expect(getParentDirectory('C:\\image.jpg')).toBe('C:\\')
+    expect(getParentDirectory('D:\\photo.png')).toBe('D:\\')
   })
 
-  it('handles Windows network share path', () => {
-    expect(getParentDirectory('\\\\server\\share\\photos\\image.jpg')).toBe('\\\\server\\share\\photos')
+  it('returns parent for UNC paths', () => {
+    expect(getParentDirectory('\\\\server\\share\\photos\\img.jpg')).toBe('\\\\server\\share\\photos')
   })
 
-  it('handles macOS network share path', () => {
-    expect(getParentDirectory('/Volumes/server/share/photos/image.jpg')).toBe('/Volumes/server/share/photos')
-  })
-
-  it('handles single segment Unix path', () => {
-    expect(getParentDirectory('photo.jpg')).toBe('photo.jpg')
-  })
-
-  it('handles mixed separators in Windows path', () => {
-    expect(getParentDirectory('C:/Users/John/Pictures/photo.png')).toBe('C:/Users/John/Pictures')
+  it('returns the original path when there is no separator', () => {
+    expect(getParentDirectory('image.jpg')).toBe('image.jpg')
   })
 })

@@ -1,30 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { ImageItem } from '../../src/types.js'
-
-function formatFileSize(value: number) {
-  if (value < 1024) {
-    return `${value} B`
-  }
-
-  const units = ['KB', 'MB', 'GB', 'TB']
-  let size = value / 1024
-  let index = 0
-
-  while (size >= 1024 && index < units.length - 1) {
-    size /= 1024
-    index += 1
-  }
-
-  return `${size.toFixed(size >= 100 ? 0 : 1)} ${units[index]}`
-}
-
-function formatResolution(item: ImageItem) {
-  if (!item.width || !item.height) {
-    return 'Unknown'
-  }
-
-  return `${item.width} × ${item.height}`
-}
+import { formatFileSize, formatResolution } from '../../src/utils/format'
 
 describe('formatFileSize', () => {
   it('formats bytes', () => {

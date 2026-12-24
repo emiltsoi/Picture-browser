@@ -1,11 +1,5 @@
 import { describe, it, expect } from 'vitest'
-
-const MIN_CUSTOM_ZOOM = 10
-const MAX_CUSTOM_ZOOM = 800
-
-function clampZoomPercent(value: number) {
-  return Math.max(MIN_CUSTOM_ZOOM, Math.min(MAX_CUSTOM_ZOOM, Math.round(value)))
-}
+import { clampZoomPercent } from '../../src/utils/zoom'
 
 describe('clampZoomPercent', () => {
   it('returns value when within range', () => {
