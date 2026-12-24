@@ -31,6 +31,7 @@ vi.mock('node:fs', async (importOriginal) => {
     stat: vi.fn(),
     readFile: vi.fn(),
     writeFile: vi.fn(),
+    rename: vi.fn(),
     mkdir: vi.fn(),
     readdir: vi.fn(),
     unlink: vi.fn(),
@@ -99,21 +100,42 @@ describe('Thumbnail Cache', () => {
 
       expect(result).toBeNull()
     })
+
+    it('treats a zero-length cache entry as a miss and clears it', async () => {
+      mockFs.readFile.mockResolvedValue(Buffer.alloc(0))
+      mockFs.unlink.mockResolvedValue(undefined)
+
+      const result = await readCachedThumbnail('corrupt-entry')
+
+      expect(result).toBeNull()
+      expect(mockFs.unlink).toHaveBeenCalledWith(
+        path.join(getThumbnailCacheDir(), 'corrupt-entry.jpg')
+      )
+    })
   })
 
   describe('writeCachedThumbnail', () => {
-    it('writes the JPEG buffer to a .jpg cache file', async () => {
+    it('writes the JPEG buffer atomically: temp file then rename into place', async () => {
       const jpeg = Buffer.from('fake-image-data')
       mockFs.mkdir.mockResolvedValue(undefined)
       mockFs.writeFile.mockResolvedValue(undefined)
+      mockFs.rename.mockResolvedValue(undefined)
 
       await writeCachedThumbnail('abc123', jpeg)
 
+      const finalPath = path.join(getThumbnailCacheDir(), 'abc123.jpg')
       expect(mockFs.mkdir).toHaveBeenCalledWith(getThumbnailCacheDir(), { recursive: true })
-      expect(mockFs.writeFile).toHaveBeenCalledWith(
-        path.join(getThumbnailCacheDir(), 'abc123.jpg'),
-        jpeg
-      )
+      const tmpPath = vi.mocked(mockFs.writeFile).mock.calls[0][0] as string
+      expect(tmpPath).toMatch(/abc123\.jpg\.tmp-[0-9a-f]{12}$/)
+      expect(mockFs.writeFile).toHaveBeenCalledWith(tmpPath, jpeg)
+      expect(mockFs.rename).toHaveBeenCalledWith(tmpPath, finalPath)
+    })
+
+    it('never writes a zero-length payload', async () => {
+      await writeCachedThumbnail('abc123', Buffer.alloc(0))
+
+      expect(mockFs.writeFile).not.toHaveBeenCalled()
+      expect(mockFs.rename).not.toHaveBeenCalled()
     })
 
     it('handles write errors gracefully', async () => {
@@ -144,9 +166,10 @@ describe('Thumbnail Cache', () => {
       const toJPEG = vi.fn(() => jpeg)
       mockFs.stat.mockResolvedValue({ mtimeMs: 1234567890, size: 1024 } as never)
       mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
-      mockCreateThumbnailFromPath.mockResolvedValue({ toJPEG } as never)
+      mockCreateThumbnailFromPath.mockResolvedValue({ toJPEG, isEmpty: () => false } as never)
       mockFs.mkdir.mockResolvedValue(undefined)
       mockFs.writeFile.mockResolvedValue(undefined)
+      mockFs.rename.mockResolvedValue(undefined)
 
       const result = await getThumbnailJpeg('/img/photo.jpg')
 
@@ -158,10 +181,22 @@ describe('Thumbnail Cache', () => {
       expect(toJPEG).toHaveBeenCalledWith(80)
 
       const expectedKey = getThumbnailCacheKey('/img/photo.jpg', 1234567890, 1024)
-      expect(mockFs.writeFile).toHaveBeenCalledWith(
-        path.join(getThumbnailCacheDir(), `${expectedKey}.jpg`),
-        jpeg
-      )
+      const finalPath = path.join(getThumbnailCacheDir(), `${expectedKey}.jpg`)
+      // The cache write is fire-and-forget inside getThumbnailJpeg — wait for
+      // it to reach the rename before asserting.
+      await vi.waitFor(() => expect(mockFs.rename).toHaveBeenCalled())
+      const tmpPath = vi.mocked(mockFs.writeFile).mock.calls[0][0] as string
+      expect(tmpPath).toContain(`${expectedKey}.jpg.tmp-`)
+      expect(mockFs.rename).toHaveBeenCalledWith(tmpPath, finalPath)
+    })
+
+    it('throws rather than caching when the thumbnail decodes empty', async () => {
+      mockFs.stat.mockResolvedValue({ mtimeMs: 1234567890, size: 1024 } as never)
+      mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+      mockCreateThumbnailFromPath.mockResolvedValue({ toJPEG: vi.fn(), isEmpty: () => true } as never)
+
+      await expect(getThumbnailJpeg('/img/broken.jpg')).rejects.toThrow()
+      expect(mockFs.writeFile).not.toHaveBeenCalled()
     })
   })
 

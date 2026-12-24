@@ -2,6 +2,7 @@ import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { writeFileAtomic } from './fs-utils.js'
 import {
   THUMBNAIL_CANONICAL_HEIGHT,
   THUMBNAIL_CANONICAL_WIDTH,
@@ -30,17 +31,28 @@ export function getPreviewCacheKey(filePath: string, mtime: number, size: number
 
 export async function readCachedPreview(cacheKey: string): Promise<Buffer | null> {
   try {
-    return await fs.readFile(path.join(getPreviewCacheDir(), `${cacheKey}.jpg`))
+    const cachePath = path.join(getPreviewCacheDir(), `${cacheKey}.jpg`)
+    const data = await fs.readFile(cachePath)
+    if (data.length === 0) {
+      // A zero-length entry is never a valid JPEG — treat it as a miss and
+      // clear it so the next read doesn't pay for the validation again.
+      void fs.unlink(cachePath).catch(() => {})
+      return null
+    }
+    return data
   } catch {
     return null
   }
 }
 
 export async function writeCachedPreview(cacheKey: string, jpeg: Buffer): Promise<void> {
+  if (jpeg.length === 0) {
+    return // An empty payload is never a valid cache entry.
+  }
   try {
     const cacheDir = getPreviewCacheDir()
     await fs.mkdir(cacheDir, { recursive: true })
-    await fs.writeFile(path.join(cacheDir, `${cacheKey}.jpg`), jpeg)
+    await writeFileAtomic(path.join(cacheDir, `${cacheKey}.jpg`), jpeg)
   } catch (error) {
     console.error('Failed to cache preview:', error)
   }

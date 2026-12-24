@@ -2,6 +2,7 @@ import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import { writeFileAtomic } from './fs-utils.js'
 
 // Thumbnails are generated at one canonical size regardless of the size
 // selected in the UI: the browser scales them down losslessly, and a single
@@ -26,6 +27,11 @@ export async function getThumbnailJpeg(filePath: string): Promise<Buffer> {
     width: THUMBNAIL_CANONICAL_WIDTH,
     height: THUMBNAIL_CANONICAL_HEIGHT,
   })
+  // Undecodable files produce an empty image whose JPEG encoding is junk —
+  // caching it would permanently poison the entry for this content identity.
+  if (thumbnail.isEmpty()) {
+    throw new Error(`Could not decode thumbnail for ${filePath}`)
+  }
   const jpeg = thumbnail.toJPEG(80)
   void writeCachedThumbnail(cacheKey, jpeg)
   return jpeg
@@ -54,18 +60,27 @@ export async function readCachedThumbnail(cacheKey: string): Promise<Buffer | nu
   try {
     const cacheDir = getThumbnailCacheDir()
     const cachePath = path.join(cacheDir, `${cacheKey}.jpg`)
-    return await fs.readFile(cachePath)
+    const data = await fs.readFile(cachePath)
+    if (data.length === 0) {
+      // A zero-length entry is never a valid JPEG — treat it as a miss and
+      // clear it so the next read doesn't pay for the validation again.
+      void fs.unlink(cachePath).catch(() => {})
+      return null
+    }
+    return data
   } catch {
     return null
   }
 }
 
 export async function writeCachedThumbnail(cacheKey: string, jpeg: Buffer): Promise<void> {
+  if (jpeg.length === 0) {
+    return // An empty payload is never a valid cache entry.
+  }
   try {
     const cacheDir = getThumbnailCacheDir()
     await fs.mkdir(cacheDir, { recursive: true })
-    const cachePath = path.join(cacheDir, `${cacheKey}.jpg`)
-    await fs.writeFile(cachePath, jpeg)
+    await writeFileAtomic(path.join(cacheDir, `${cacheKey}.jpg`), jpeg)
   } catch (error) {
     console.error('Failed to cache thumbnail:', error)
   }

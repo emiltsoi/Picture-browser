@@ -30,6 +30,7 @@ vi.mock('node:fs', async (importOriginal) => {
     stat: vi.fn(),
     readFile: vi.fn(),
     writeFile: vi.fn(),
+    rename: vi.fn(),
     mkdir: vi.fn(),
     readdir: vi.fn(),
     unlink: vi.fn(),
@@ -69,18 +70,36 @@ describe('preview cache', () => {
       const jpeg = Buffer.from('jpeg-bytes')
       mockFs.mkdir.mockResolvedValue(undefined)
       mockFs.writeFile.mockResolvedValue(undefined)
+      mockFs.rename.mockResolvedValue(undefined)
       mockFs.readFile.mockResolvedValue(jpeg)
 
       await writeCachedPreview('key123', jpeg)
-      expect(mockFs.writeFile).toHaveBeenCalledWith(path.join(getPreviewCacheDir(), 'key123.jpg'), jpeg)
+      const tmpPath = vi.mocked(mockFs.writeFile).mock.calls[0][0] as string
+      expect(tmpPath).toContain('key123.jpg.tmp-')
+      expect(mockFs.rename).toHaveBeenCalledWith(tmpPath, path.join(getPreviewCacheDir(), 'key123.jpg'))
 
       await expect(readCachedPreview('key123')).resolves.toBe(jpeg)
+    })
+
+    it('never writes a zero-length payload', async () => {
+      await writeCachedPreview('key123', Buffer.alloc(0))
+
+      expect(mockFs.writeFile).not.toHaveBeenCalled()
+      expect(mockFs.rename).not.toHaveBeenCalled()
     })
 
     it('returns null for a missing cache entry', async () => {
       mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
 
       await expect(readCachedPreview('nope')).resolves.toBeNull()
+    })
+
+    it('treats a zero-length cache entry as a miss and clears it', async () => {
+      mockFs.readFile.mockResolvedValue(Buffer.alloc(0))
+      mockFs.unlink.mockResolvedValue(undefined)
+
+      await expect(readCachedPreview('corrupt')).resolves.toBeNull()
+      expect(mockFs.unlink).toHaveBeenCalledWith(path.join(getPreviewCacheDir(), 'corrupt.jpg'))
     })
   })
 
