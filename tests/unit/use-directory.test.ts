@@ -30,7 +30,12 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve }
 }
 
-function makeApi(overrides: Partial<NonNullable<typeof window.pictureBrowserAPI>> = {}) {
+type ApiType = NonNullable<typeof window.pictureBrowserAPI>
+
+// Typed as the FULL API surface: when the real API grows a member, the type
+// error appears here at the factory rather than at every renderHook call —
+// the drift this file had when menu actions and warming shipped.
+function makeApi(overrides: Partial<ApiType> = {}): ApiType {
   return {
     pickDirectory: vi.fn(async () => null),
     pickImageFile: vi.fn(async () => null),
@@ -39,11 +44,15 @@ function makeApi(overrides: Partial<NonNullable<typeof window.pictureBrowserAPI>
     loadDimensions: vi.fn(async (paths: string[]) =>
       paths.map((path) => ({ path, width: 1920, height: 1080 }))
     ),
+    warmPreviews: vi.fn(async () => {}),
     toggleFullscreen: vi.fn(async () => false),
     isFullscreen: vi.fn(async () => false),
     getInitialFilePath: vi.fn(async () => null),
+    getVersion: vi.fn(async () => '1.0.0-test'),
+    getPathForFile: vi.fn(() => '/mock/file'),
     readTagIndex: vi.fn(async () => null),
     onFileOpenedFromAssociation: vi.fn(() => () => {}),
+    onMenuAction: vi.fn(() => () => {}),
     ...overrides,
   }
 }

@@ -3,10 +3,10 @@ import { getTagEntry } from '../../src/utils/tags'
 
 const images = {
   // Legacy extensionless key — shared by variants of the same picture.
-  'photo': { tags: ['shared'] },
+  'photo': { tags: ['shared'], ext: '.jpg', sizeKb: 100 },
   // Exact filename key — a file with its own distinct entry.
-  'portrait.jpg': { tags: ['distinct'] },
-  'portrait': { tags: ['fallback-should-not-win'] },
+  'portrait.jpg': { tags: ['distinct'], ext: '.jpg', sizeKb: 100 },
+  'portrait': { tags: ['fallback-should-not-win'], ext: '.jpg', sizeKb: 100 },
 }
 
 describe('getTagEntry', () => {

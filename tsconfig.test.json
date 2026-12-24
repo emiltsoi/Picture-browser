@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // Tests exercise both renderer code (DOM) and main-process modules
+    // (node builtins) — the base config's libs cover both since @types/node
+    // is unrestricted.
+    "types": ["node"]
+  },
+  "include": ["tests", "src", "electron", "vite.config.ts"]
+}

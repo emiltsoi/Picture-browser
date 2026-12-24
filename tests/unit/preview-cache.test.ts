@@ -38,7 +38,7 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...actual,
     promises,
-    default: { ...actual.default, promises },
+    default: { ...actual, promises },
   }
 })
 

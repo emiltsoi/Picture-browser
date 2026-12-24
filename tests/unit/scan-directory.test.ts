@@ -20,7 +20,7 @@ vi.mock('node:fs', async (importOriginal) => {
   return {
     ...actual,
     promises,
-    default: { ...actual.default, promises },
+    default: { ...actual, promises },
   }
 })
 
@@ -171,7 +171,7 @@ describe('loadMetadata', () => {
   })
 
   it('skips files whose stat fails instead of rejecting', async () => {
-    mockFs.stat.mockImplementation(async (p: string) => {
+    mockFs.stat.mockImplementation(async (p) => {
       if (String(p).endsWith('bad.jpg')) throw new Error('ENOENT')
       return fileStats as never
     })

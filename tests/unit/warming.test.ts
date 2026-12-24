@@ -10,7 +10,7 @@ function makeDeps(overrides: Partial<WarmerDeps> = {}) {
   const generated: string[] = []
   const deps: WarmerDeps = {
     hasPreviewByIdentity: vi.fn(async () => false),
-    scheduleDecode: vi.fn(<T>(_tier: number, run: () => Promise<T>) => run()),
+    scheduleDecode: vi.fn(<T>(_tier: number, run: () => Promise<T>) => run()) as unknown as WarmerDeps['scheduleDecode'],
     getPreviewJpeg: vi.fn(async (filePath: string) => {
       generated.push(filePath)
       return Buffer.from('jpeg')
@@ -59,7 +59,7 @@ describe('preview warmer', () => {
   it('a superseding warm call cancels the previous walk', async () => {
     // Gate the first generation so the walk is parked mid-item when the
     // superseding call arrives.
-    let release: (() => void) | null = null
+    let release = (): void => {}
     const gate = new Promise<void>((resolve) => {
       release = resolve
     })
@@ -75,7 +75,7 @@ describe('preview warmer', () => {
     warmer.warm([item('/first-1.jpg'), item('/first-2.jpg')])
     await flush(2)
     warmer.warm([item('/second-1.jpg')])
-    release?.()
+    release()
     await flush()
 
     // The first walk noticed its generation was stale right after the gated

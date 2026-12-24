@@ -7,7 +7,7 @@ function makeDeps(overrides: Partial<ProtocolDeps> = {}): ProtocolDeps {
     isImageFile: vi.fn((filePath: string) => /\.(jpe?g|png|gif|webp)$/i.test(filePath)),
     fetchOriginalFile: vi.fn(async () => new Response('original-bytes', { status: 200 })),
     // Tests assert tier selection by capturing it; the task just runs.
-    scheduleDecode: vi.fn(<T>(_tier: number, run: () => Promise<T>) => run()),
+    scheduleDecode: vi.fn(<T>(_tier: number, run: () => Promise<T>) => run()) as unknown as ProtocolDeps['scheduleDecode'],
     getThumbnailJpeg: vi.fn(async () => Buffer.from('thumb-jpeg')),
     getPreviewJpeg: vi.fn(async () => Buffer.from('preview-jpeg')),
     readValidPreview: vi.fn(async () => Buffer.from('preview-jpeg')),

@@ -94,13 +94,15 @@ describe('Sidebar Component', () => {
 
   it('displays tags when tagIndex is provided', () => {
     const mockTagIndex: TagIndex = {
+      version: 1,
+      totalImages: 2,
       curatedTags: ['nature', 'landscape'],
       images: {
         'image1': {
-          tags: ['nature', 'landscape'],
+          tags: ['nature', 'landscape'], ext: '.jpg', sizeKb: 100,
         },
         'image2': {
-          tags: ['portrait'],
+          tags: ['portrait'], ext: '.jpg', sizeKb: 100,
         },
       },
     }

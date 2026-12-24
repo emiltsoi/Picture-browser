@@ -25,4 +25,14 @@ jobs:
 
       - run: npm run lint
 
-      - run: npm run test:run
+      # Coverage IS the test run — measuring what the suite exercises is
+      # the point; there are no thresholds to game.
+      - run: npm run test:coverage
+
+      - run: npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage-report
+          path: coverage/
+          retention-days: 14
