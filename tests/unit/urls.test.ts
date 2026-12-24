@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { getImageFileUrl, getThumbnailUrl } from '../../src/utils/urls'
+import { getImageFileUrl, getPreviewUrl, getThumbnailUrl } from '../../src/utils/urls'
 import type { ImageItem } from '../../src/types'
 
 const image: ImageItem = {
@@ -44,6 +44,26 @@ describe('urls', () => {
 
     it('changes when the file content version changes', () => {
       expect(getThumbnailUrl({ ...image, modifiedTime: 1 })).not.toBe(getThumbnailUrl(image))
+    })
+  })
+
+  describe('zero identity edge cases', () => {
+    it('epoch-0 mtime still versions the original URL', () => {
+      // Zip extraction and some network filesystems produce zeroed mtimes.
+      // Zero is valid content identity — an unversioned URL would reopen the
+      // stale-bytes risk for exactly those files.
+      expect(getImageFileUrl('/a/1.jpg', 0, 100)).toContain('&v=0')
+      expect(getImageFileUrl('/a/1.jpg', 0, 100)).toContain('&sz=100')
+    })
+
+    it('zero size still versions the preview URL', () => {
+      expect(getPreviewUrl('/a/1.jpg', 100, 0)).toContain('&sz=0')
+      expect(getPreviewUrl('/a/1.jpg', 0, 0)).toContain('&v=0')
+    })
+
+    it('undefined identity omits versioning', () => {
+      expect(getImageFileUrl('/a/1.jpg')).not.toContain('&v=')
+      expect(getImageFileUrl('/a/1.jpg')).not.toContain('&sz=')
     })
   })
 })

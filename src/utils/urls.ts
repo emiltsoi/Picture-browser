@@ -8,8 +8,12 @@ import type { ImageItem } from '../types'
 // from Chromium's memory cache for the rest of the session, because the
 // URL (the cache key) never changed.
 export function getImageFileUrl(filePath: string, modifiedTime?: number, size?: number): string {
-  const version = modifiedTime ? `&v=${modifiedTime}` : ''
-  const sizeParam = size ? `&sz=${size}` : ''
+  // != null, not truthy: zero is real content identity. Zip extraction and
+  // some network filesystems produce epoch-0 mtimes, and a zero-byte file is
+  // still a distinct file — treating zero as absent would strip versioning
+  // and reopen the stale-bytes risk for exactly those files.
+  const version = modifiedTime != null ? `&v=${modifiedTime}` : ''
+  const sizeParam = size != null ? `&sz=${size}` : ''
   return `pbimg://local/?path=${encodeURIComponent(filePath)}${version}${sizeParam}`
 }
 
@@ -30,7 +34,7 @@ export function getThumbnailUrl(image: ImageItem): string {
 // Screen-size preview served by the main process (see electron/preview-cache.ts).
 // Falls back to original bytes server-side when no preview can be produced.
 export function getPreviewUrl(filePath: string, modifiedTime?: number, size?: number): string {
-  const version = modifiedTime ? `&v=${modifiedTime}` : ''
-  const sizeParam = size ? `&sz=${size}` : ''
+  const version = modifiedTime != null ? `&v=${modifiedTime}` : ''
+  const sizeParam = size != null ? `&sz=${size}` : ''
   return `pbprev://local/?path=${encodeURIComponent(filePath)}${version}${sizeParam}`
 }
