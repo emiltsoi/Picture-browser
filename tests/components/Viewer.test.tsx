@@ -150,6 +150,31 @@ describe('Viewer Component', () => {
     expect(screen.getByText('Open a local folder or network share to browse images.')).toBeInTheDocument()
   })
 
+  it('tells the truth when filters exclude everything instead of claiming no folder', () => {
+    const onClearFilters = vi.fn()
+    render(
+      <Viewer
+        {...defaultProps}
+        selectedImage={null}
+        emptyState="filtered-empty"
+        onClearFilters={onClearFilters}
+      />,
+    )
+
+    expect(screen.getByText('No matching images')).toBeInTheDocument()
+    expect(screen.queryByText('Open a local folder or network share to browse images.')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByText('Clear tag filters'))
+    expect(onClearFilters).toHaveBeenCalledTimes(1)
+  })
+
+  it('says the folder is empty when a loaded folder has no images', () => {
+    render(<Viewer {...defaultProps} selectedImage={null} emptyState="folder-empty" />)
+
+    expect(screen.getByText('No supported images found in this folder.')).toBeInTheDocument()
+    expect(screen.queryByText('Open a local folder or network share to browse images.')).not.toBeInTheDocument()
+  })
+
   it('maintains stable style identity when unrelated state changes', () => {
     const { rerender } = render(<Viewer {...defaultProps} />)
     

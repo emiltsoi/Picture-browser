@@ -65,6 +65,7 @@ export default function App() {
 
   const {
     directoryPath,
+    loadedDirectoryPath,
     setDirectoryPath,
     images,
     selectedIndex,
@@ -183,11 +184,26 @@ export default function App() {
 
   const statusText = useMemo(() => {
     if (filteredImages.length === 0) {
+      // Distinguish the lies from the truth: filters excluding everything is
+      // not "nothing loaded".
+      if (images.length > 0) {
+        return 'No images match the active filters'
+      }
       return 'No images loaded'
     }
 
     return `${displaySelectedIndex + 1} / ${filteredImages.length}`
-  }, [filteredImages.length, displaySelectedIndex])
+  }, [filteredImages.length, displaySelectedIndex, images.length])
+
+  const emptyStateReason = useMemo(() => {
+    if (images.length > 0 && filteredImages.length === 0) {
+      return 'filtered-empty' as const
+    }
+    if (images.length === 0 && loadedDirectoryPath && !isLoading) {
+      return 'folder-empty' as const
+    }
+    return 'no-folder' as const
+  }, [images.length, filteredImages.length, loadedDirectoryPath, isLoading])
 
   useSlideshow({
     isPlaying: isSlideshowPlaying,
@@ -517,6 +533,8 @@ export default function App() {
             viewerStageRef={viewerStageRef}
             viewerImageRef={viewerImageRef}
             tagIndex={tagIndex}
+            emptyState={emptyStateReason}
+            onClearFilters={() => setSelectedTags(new Set())}
           />
         </section>
       </main>

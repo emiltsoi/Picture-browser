@@ -31,6 +31,10 @@ interface ViewerProps {
   viewerStageRef: React.RefObject<HTMLDivElement>
   viewerImageRef: React.RefObject<HTMLImageElement>
   tagIndex?: TagIndex | null
+  // Why nothing is selected: the copy must not tell the user to open a
+  // folder when a folder IS open but the tag filters exclude everything.
+  emptyState?: 'no-folder' | 'folder-empty' | 'filtered-empty'
+  onClearFilters?: () => void
 }
 
 function getViewerClassName(fitMode: FitMode) {
@@ -72,6 +76,8 @@ export default function Viewer({
   viewerStageRef,
   viewerImageRef,
   tagIndex,
+  emptyState = 'no-folder',
+  onClearFilters,
 }: ViewerProps) {
   // Track the stage size via ResizeObserver so render-time style computation
   // never has to read layout off a DOM ref mid-render.
@@ -218,10 +224,30 @@ export default function Viewer({
         role="main"
         aria-label="Picture Browser empty state"
       >
-        <h1>Picture Browser</h1>
-        <p>Open a local folder or network share to browse images.</p>
-        <p>Use Left and Right arrow keys to move between pictures.</p>
-        <p className="empty-state-hint">Or drag and drop a folder here</p>
+        {emptyState === 'filtered-empty' ? (
+          <>
+            <h1>No matching images</h1>
+            <p>No images in this folder match the active tag filters.</p>
+            {onClearFilters ? (
+              <button type="button" className="empty-state-action" onClick={onClearFilters}>
+                Clear tag filters
+              </button>
+            ) : null}
+          </>
+        ) : emptyState === 'folder-empty' ? (
+          <>
+            <h1>Picture Browser</h1>
+            <p>No supported images found in this folder.</p>
+            <p className="empty-state-hint">Open a different folder or drop one here</p>
+          </>
+        ) : (
+          <>
+            <h1>Picture Browser</h1>
+            <p>Open a local folder or network share to browse images.</p>
+            <p>Use Left and Right arrow keys to move between pictures.</p>
+            <p className="empty-state-hint">Or drag and drop a folder here</p>
+          </>
+        )}
       </div>
     )
   }

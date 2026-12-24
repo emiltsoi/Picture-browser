@@ -148,6 +148,9 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
 
   const [directoryPath, setDirectoryPath] = useState('')
   const [images, setImages] = useState<ImageItem[]>([])
+  // The path of the folder actually loaded — distinct from directoryPath,
+  // which is input-box state the user can edit without loading anything.
+  const [loadedDirectoryPath, setLoadedDirectoryPath] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [tagIndex, setTagIndex] = useState<TagIndex | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -210,6 +213,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       }
 
       setDirectoryPath(pathToLoad)
+      setLoadedDirectoryPath(pathToLoad)
       setImages(loadedImages)
       setTagIndex(tagData)
       // Remember where the user was — the next launch restores it.
@@ -300,6 +304,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
 
   return {
     directoryPath,
+    loadedDirectoryPath,
     setDirectoryPath,
     images,
     selectedIndex,
