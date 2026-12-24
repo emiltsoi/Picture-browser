@@ -10,6 +10,7 @@ import { TagFilter, type TagFilterMode } from './components/TagFilter'
 import { useDirectory } from './hooks/useDirectory'
 import { usePersistedState } from './hooks/usePersistedState'
 import { useImageLoader } from './hooks/useImageLoader'
+import { useNeighborPrefetch } from './hooks/useNeighborPrefetch'
 import { useImageNavigation } from './hooks/useImageNavigation'
 import { usePreviewWarmer } from './hooks/usePreviewWarmer'
 import { useSlideshow } from './hooks/useSlideshow'
@@ -152,8 +153,6 @@ export default function App() {
 
   const { selectedImageUrl, naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError } = useImageLoader({
     selectedImage,
-    filteredImages,
-    displaySelectedIndex,
     renderedWidthRef,
   })
 
@@ -181,6 +180,11 @@ export default function App() {
     onNavigateNext: goToNextImage,
     onNavigatePrev: goToPreviousImage,
   })
+
+  // Neighbor warming needs the fit/zoom state above — prefetching the wrong
+  // URL variant (preview when the viewer will display the original) is a
+  // guaranteed memory-cache miss.
+  useNeighborPrefetch(filteredImages, displaySelectedIndex, fitMode, customZoomPercent)
 
   const statusText = useMemo(() => {
     if (filteredImages.length === 0) {

@@ -22,8 +22,6 @@ function renderLoader(initial: { selectedImage: ImageItem | null; filteredImages
     ({ selectedImage, filteredImages }) =>
       useImageLoader({
         selectedImage,
-        filteredImages,
-        displaySelectedIndex: 0,
         renderedWidthRef: { current: 0 } as React.MutableRefObject<number>,
       }),
     { initialProps: initial },
