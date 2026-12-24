@@ -82,7 +82,7 @@ describe('useNeighborPrefetch', () => {
       const { rerender } = renderHook(
         ({ fitMode }: { fitMode: 'fit-screen' | 'actual' }) =>
           useNeighborPrefetch(images, 2, fitMode, 100),
-        { initialProps: { fitMode: 'fit-screen' as const } },
+        { initialProps: { fitMode: 'fit-screen' as 'fit-screen' | 'actual' } },
       )
       const fitScreenCount = collectSrcs().length
       expect(fitScreenCount).toBeGreaterThan(0)
