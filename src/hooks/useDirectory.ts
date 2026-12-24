@@ -178,10 +178,23 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
     setError('')
 
     try {
-      const [loadedImages, tagData] = await Promise.all([
+      // The tag index is auxiliary data: its failure must never take the
+      // folder load down with it. Promise.all would reject the pair if the
+      // index read throws, reporting "failed to load" for a folder that
+      // loaded fine.
+      const [imagesResult, tagsResult] = await Promise.allSettled([
         api.loadDirectory(pathToLoad),
         api.readTagIndex(pathToLoad),
       ])
+
+      if (imagesResult.status === 'rejected') {
+        throw imagesResult.reason
+      }
+      const loadedImages = imagesResult.value
+      const tagData = tagsResult.status === 'fulfilled' ? tagsResult.value : null
+      if (tagsResult.status === 'rejected') {
+        console.warn('Tag index unreadable; continuing without tags:', tagsResult.reason)
+      }
 
       // A newer load superseded this request — drop the stale result.
       if (requestId !== loadRequestIdRef.current) {

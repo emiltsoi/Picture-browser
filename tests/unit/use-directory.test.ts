@@ -80,6 +80,26 @@ describe('useDirectory', () => {
     expect(api.loadDirectory).not.toHaveBeenCalledWith('/last')
   })
 
+  it('loads the folder even when the tag index read fails', async () => {
+    const images = [makeImage('/a/1.jpg')]
+    const api = makeApi({
+      loadDirectory: vi.fn(async () => images),
+      readTagIndex: vi.fn(async () => {
+        throw new Error('corrupt _tags.json')
+      }),
+    })
+    const { result } = renderHook(() => useDirectory({ api }))
+
+    await act(async () => {
+      await result.current.loadDirectory('/a')
+    })
+
+    // The folder load succeeds — the tag index is auxiliary data.
+    expect(result.current.images).toHaveLength(1)
+    expect(result.current.error).toBe('')
+    expect(result.current.tagIndex).toBeNull()
+  })
+
   it('persists the folder path on successful loads', async () => {
     const images = [makeImage('/a/1.jpg')]
     const api = makeApi({ loadDirectory: vi.fn(async () => images) })
