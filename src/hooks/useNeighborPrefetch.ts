@@ -3,21 +3,34 @@ import type { FitMode, ImageItem } from '../types'
 import { getDisplayUrl } from '../utils/display'
 
 const PRELOAD_RANGE = 2
+// Concurrent in-flight prefetch decodes. The prefetch URL is byte-identical to
+// the display URL (so a completed prefetch is a memory-cache hit at arrival),
+// which means it rides the scheduler's interactive lane — unbounded prefetches
+// would therefore run alongside the displayed image with no lane cap. Capping
+// here bounds that bypass without changing the URL the viewer will request.
+const MAX_IN_FLIGHT = 4
 
 // The prefetch MUST request the byte-identical URL the viewer will display:
 // Chromium's memory cache keys on the full URL, so prefetching the preview
 // while the viewer displays the original (small images, actual-size mode,
 // deep zoom) is a guaranteed cache miss — the original streams cold at
 // navigation time, exactly what prefetching exists to prevent. The decision
-// therefore mirrors the viewer's own display decision. The stage size is
-// approximated by the live window size — the viewer's measured stage isn't
-// available at this level; borderline fit-width/height cases may still
-// mismatch slightly, but the dominant cases (small images, actual mode,
-// custom zoom, fit-screen) are exact.
-export function getPreloadUrl(image: ImageItem, fitMode: FitMode, customZoomPercent: number): string {
-  const stageGuess =
-    typeof window !== 'undefined' ? { width: window.innerWidth, height: window.innerHeight } : undefined
-  return getDisplayUrl(image, fitMode, customZoomPercent, stageGuess)
+// therefore mirrors the viewer's own display decision, measured against the
+// real stage element rather than the window (which includes toolbar and
+// sidebar and would overestimate the stage on borderline fit cases).
+export function getPreloadUrl(
+  image: ImageItem,
+  fitMode: FitMode,
+  customZoomPercent: number,
+  stageRef?: React.RefObject<HTMLDivElement>,
+): string {
+  const stage = stageRef?.current
+  const stageSize = stage
+    ? { width: stage.clientWidth, height: stage.clientHeight }
+    : typeof window !== 'undefined'
+      ? { width: window.innerWidth, height: window.innerHeight }
+      : undefined
+  return getDisplayUrl(image, fitMode, customZoomPercent, stageSize)
 }
 
 // Preloads ±PRELOAD_RANGE neighbors within the filtered list so navigation
@@ -30,12 +43,21 @@ export function useNeighborPrefetch(
   displaySelectedIndex: number,
   fitMode: FitMode,
   customZoomPercent: number,
+  stageRef: React.RefObject<HTMLDivElement>,
+  folderKey: string,
 ): void {
   // Keyed on URL, not path: when the display decision flips an image between
   // preview and original (fit-mode change, zoom crossing the preview
   // resolution), the already-prefetched URL must not block prefetching the
-  // newly correct one.
+  // newly correct one. Cleared when the folder changes — URLs from a previous
+  // folder are never requested again and would otherwise accumulate for the
+  // whole session.
   const preloadedUrlsRef = useRef<Set<string>>(new Set())
+  const inFlightRef = useRef(0)
+
+  useEffect(() => {
+    preloadedUrlsRef.current.clear()
+  }, [folderKey])
 
   useEffect(() => {
     for (let i = 1; i <= PRELOAD_RANGE; i++) {
@@ -44,15 +66,24 @@ export function useNeighborPrefetch(
         if (!image) {
           continue
         }
-        const url = getPreloadUrl(image, fitMode, customZoomPercent)
+        const url = getPreloadUrl(image, fitMode, customZoomPercent, stageRef)
         if (preloadedUrlsRef.current.has(url)) {
           continue
         }
+        if (inFlightRef.current >= MAX_IN_FLIGHT) {
+          continue
+        }
         preloadedUrlsRef.current.add(url)
+        inFlightRef.current++
         const img = new Image()
         img.src = url
-        void img.decode().catch(() => {})
+        void img
+          .decode()
+          .catch(() => {})
+          .finally(() => {
+            inFlightRef.current--
+          })
       }
     }
-  }, [filteredImages, displaySelectedIndex, fitMode, customZoomPercent])
+  }, [filteredImages, displaySelectedIndex, fitMode, customZoomPercent, stageRef, folderKey])
 }

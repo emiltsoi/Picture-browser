@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { renderHook } from '@testing-library/react'
+import { act, renderHook } from '@testing-library/react'
 import { useNeighborPrefetch, getPreloadUrl } from '../../src/hooks/useNeighborPrefetch'
 import type { ImageItem } from '../../src/types'
 
@@ -48,6 +48,8 @@ describe('getPreloadUrl', () => {
 })
 
 describe('useNeighborPrefetch', () => {
+  const noStage = { current: null } as React.RefObject<HTMLDivElement>
+
   function collectSrcs(): string[] {
     return (window as unknown as { __prefetchSrcs: string[] }).__prefetchSrcs
   }
@@ -75,20 +77,22 @@ describe('useNeighborPrefetch', () => {
     }
   }
 
-  it('re-prefetches when a fit-mode change flips the display decision', () => {
+  it('re-prefetches when a fit-mode change flips the display decision', async () => {
     const restore = installImageSpy()
     try {
       const images = [0, 1, 2, 3, 4].map((i) => makeImage(`/a/${i}.jpg`, 6000))
       const { rerender } = renderHook(
         ({ fitMode }: { fitMode: 'fit-screen' | 'actual' }) =>
-          useNeighborPrefetch(images, 2, fitMode, 100),
+          useNeighborPrefetch(images, 2, fitMode, 100, noStage, '/a'),
         { initialProps: { fitMode: 'fit-screen' as 'fit-screen' | 'actual' } },
       )
       const fitScreenCount = collectSrcs().length
       expect(fitScreenCount).toBeGreaterThan(0)
       expect(collectSrcs().every((src) => src.startsWith('pbprev:'))).toBe(true)
 
-      rerender({ fitMode: 'actual' })
+      await act(async () => {
+        rerender({ fitMode: 'actual' })
+      })
 
       const added = collectSrcs().slice(fitScreenCount)
       expect(added.length).toBeGreaterThan(0)
@@ -103,12 +107,70 @@ describe('useNeighborPrefetch', () => {
     try {
       const images = [0, 1, 2, 3, 4].map((i) => makeImage(`/a/${i}.jpg`, 6000))
       const { rerender } = renderHook(
-        ({ index }: { index: number }) => useNeighborPrefetch(images, index, 'fit-screen', 100),
+        ({ index }: { index: number }) => useNeighborPrefetch(images, index, 'fit-screen', 100, noStage, '/a'),
         { initialProps: { index: 2 } },
       )
       const count = collectSrcs().length
       rerender({ index: 2 })
       expect(collectSrcs().length).toBe(count)
+    } finally {
+      restore()
+    }
+  })
+
+  it('caps concurrent in-flight prefetches at four', () => {
+    // The prefetch URL is byte-identical to the display URL, so it rides the
+    // scheduler's interactive lane; without a cap a browsing burst would run
+    // unbounded prefetches alongside the displayed image.
+    const srcs: string[] = []
+    ;(window as unknown as { __prefetchSrcs: string[] }).__prefetchSrcs = srcs
+    const Original = window.Image
+    class PendingImage {
+      #src = ''
+      set src(value: string) {
+        this.#src = value
+        srcs.push(value)
+      }
+      get src() {
+        return this.#src
+      }
+      decode() {
+        // Never settles: every prefetch stays in flight for the test.
+        return new Promise<void>(() => {})
+      }
+    }
+    window.Image = PendingImage as unknown as typeof Image
+    try {
+      const images = Array.from({ length: 10 }, (_, i) => makeImage(`/a/${i}.jpg`, 6000))
+      const { rerender } = renderHook(
+        ({ index }: { index: number }) => useNeighborPrefetch(images, index, 'fit-screen', 100, noStage, '/a'),
+        { initialProps: { index: 0 } },
+      )
+      // Walk positions 0..5: each step adds one new neighbour URL until the
+      // in-flight cap (4) is reached; the fifth neighbour must be skipped.
+      for (let index = 1; index <= 5; index++) {
+        rerender({ index })
+      }
+      expect(srcs.length).toBe(4)
+    } finally {
+      window.Image = Original
+    }
+  })
+
+  it('clears the prefetched set when the folder changes', async () => {
+    const restore = installImageSpy()
+    try {
+      const images = [0, 1, 2, 3, 4].map((i) => makeImage(`/a/${i}.jpg`, 6000))
+      const { rerender } = renderHook(
+        ({ folder }: { folder: string }) => useNeighborPrefetch(images, 2, 'fit-screen', 100, noStage, folder),
+        { initialProps: { folder: '/a' } },
+      )
+      const count = collectSrcs().length
+      await act(async () => {
+        rerender({ folder: '/b' })
+      })
+      // Same URLs, new folder: the stale entries must not suppress them.
+      expect(collectSrcs().length).toBe(count * 2)
     } finally {
       restore()
     }

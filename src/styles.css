@@ -15,6 +15,9 @@
   --color-text-secondary: #b0b0b0;
   --color-text-muted: #808080;
   --color-accent: #3b82f6;
+  /* Darker accent for filled buttons: white text on #3b82f6 at 13px is ~3.7:1,
+     below WCAG AA; on #2563eb it clears 4.5:1. */
+  --color-accent-strong: #2563eb;
   --color-accent-hover: #2563eb;
   --color-error: #ef4444;
   --color-success: #22c55e;
@@ -177,7 +180,7 @@ button {
   border: 0;
   border-radius: var(--radius-md);
   padding: 0 var(--spacing-md);
-  background: #3b82f6;
+  background: var(--color-accent-strong);
   color: white;
   font-size: 13px;
   white-space: nowrap;
@@ -354,9 +357,10 @@ button {
 
 .thumbnail-tags {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 4px;
   margin-top: 4px;
+  overflow: hidden;
 }
 
 .thumbnail-tag {
@@ -393,9 +397,15 @@ button {
   display: flex;
   overflow: auto;
   padding: 20px;
-  cursor: grab;
+  /* The grab cursor is an affordance and only shows while the image can
+     actually be panned (the hook toggles this class). */
+  cursor: default;
   overscroll-behavior: none;
   touch-action: none;
+}
+
+.viewer-stage-pannable {
+  cursor: grab;
 }
 
 .viewer-stage-picture-mode {
@@ -720,7 +730,8 @@ button {
   position: absolute;
   left: 20px;
   right: 20px;
-  bottom: 20px;
+  /* Above the viewer info bar, which occupies the bottom of the panel. */
+  bottom: 56px;
   z-index: var(--z-notification);
   padding: 12px 14px;
   border-radius: var(--radius-lg);

@@ -186,6 +186,26 @@ export function useViewerTransform({
     // events mid-pinch breaks the gesture's geometry tracking.
     stage.setPointerCapture(event.pointerId)
 
+    if (pointerStateRef.current.activePointers.size === 1 && event.pointerType !== 'mouse') {
+      // One-finger drag pans when the image overflows — the touch equivalent
+      // of the mouse drag below. Mouse pointers are left to the mousedown
+      // path so the two never double-apply the same drag.
+      const canPanHorizontally = isPictureMode ? true : stage.scrollWidth > stage.clientWidth
+      const canPanVertically = isPictureMode ? true : stage.scrollHeight > stage.clientHeight
+      if (canPanHorizontally || canPanVertically) {
+        dragStateRef.current = {
+          isDragging: true,
+          startX: event.clientX,
+          startY: event.clientY,
+          scrollLeft: stage.scrollLeft,
+          scrollTop: stage.scrollTop,
+          panX: picturePan.x,
+          panY: picturePan.y,
+        }
+        stage.classList.add('viewer-stage-dragging')
+      }
+    }
+
     if (pointerStateRef.current.activePointers.size === 2) {
       const pointers = Array.from(pointerStateRef.current.activePointers.values())
       const dx = pointers[1].x - pointers[0].x
@@ -197,6 +217,23 @@ export function useViewerTransform({
 
   function handleViewerPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const pointers = pointerStateRef.current.activePointers
+
+    if (pointers.size === 1 && dragStateRef.current.isDragging && event.pointerType !== 'mouse') {
+      const stage = viewerStageRef.current
+      const dragState = dragStateRef.current
+      if (!stage) {
+        return
+      }
+      const deltaX = event.clientX - dragState.startX
+      const deltaY = event.clientY - dragState.startY
+      if (isPictureMode) {
+        setPicturePan(getCurrentClampedPicturePan(dragState.panX + deltaX, dragState.panY + deltaY))
+        return
+      }
+      stage.scrollLeft = dragState.scrollLeft - deltaX
+      stage.scrollTop = dragState.scrollTop - deltaY
+      return
+    }
 
     if (pointers.size === 2 && pointers.has(event.pointerId)) {
       const otherId = Array.from(pointers.keys()).find((id) => id !== event.pointerId)
@@ -226,6 +263,10 @@ export function useViewerTransform({
     pointerStateRef.current.activePointers.delete(event.pointerId)
     if (pointerStateRef.current.activePointers.size < 2) {
       pointerStateRef.current.initialDistance = 0
+    }
+    if (pointerStateRef.current.activePointers.size === 0 && dragStateRef.current.isDragging) {
+      dragStateRef.current.isDragging = false
+      viewerStageRef.current?.classList.remove('viewer-stage-dragging')
     }
   }
 
@@ -287,6 +328,24 @@ export function useViewerTransform({
     stage.addEventListener('wheel', listener, { passive: false })
     return () => stage.removeEventListener('wheel', listener)
   }, [viewerStageRef, selectedPath])
+
+  // The grab cursor is an affordance: it must only show while the image can
+  // actually be panned, not on every stage.
+  useEffect(() => {
+    const stage = viewerStageRef.current
+    if (!stage) {
+      return
+    }
+    const update = () => {
+      const canPan = isPictureMode
+        ? true
+        : stage.scrollWidth > stage.clientWidth || stage.scrollHeight > stage.clientHeight
+      stage.classList.toggle('viewer-stage-pannable', canPan)
+    }
+    update()
+    window.addEventListener('resize', update)
+    return () => window.removeEventListener('resize', update)
+  }, [isPictureMode, fitMode, customZoomPercent, naturalImageSize, selectedImageUrl, viewerStageRef])
 
   useEffect(() => {
     const onMouseMove = (event: MouseEvent) => {

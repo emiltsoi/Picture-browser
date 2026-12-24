@@ -185,7 +185,14 @@ export default function App() {
   // Neighbor warming needs the fit/zoom state above — prefetching the wrong
   // URL variant (preview when the viewer will display the original) is a
   // guaranteed memory-cache miss.
-  useNeighborPrefetch(filteredImages, displaySelectedIndex, fitMode, customZoomPercent)
+  useNeighborPrefetch(
+    filteredImages,
+    displaySelectedIndex,
+    fitMode,
+    customZoomPercent,
+    viewerStageRef,
+    loadedDirectoryPath,
+  )
 
   const statusText = useMemo(() => {
     if (filteredImages.length === 0) {
