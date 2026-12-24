@@ -116,22 +116,39 @@ export default function Sidebar({
     }
   }, [isHidden, isLoading])
 
-  // Keep the selected thumbnail in view. The selected card may not be mounted
-  // when it's outside the virtualized window, so fall back to scrollTop math.
+  // Keep the selected thumbnail in view — but ONLY when the selection
+  // changes. Depending on scrollTop here made the effect fire on every user
+  // scroll and immediately reverse it: the list was impossible to scroll
+  // away from the selection. The selected card may not be mounted when it's
+  // outside the virtualized window, so fall back to scroll math against the
+  // list's live geometry (read, not subscribed).
+  const lastCenteredIndexRef = useRef(-1)
+  // The list unmounts entirely while hidden (picture mode) or reloading;
+  // the fresh element starts at scrollTop 0, so the next visible render
+  // must re-center even though the selection index never changed.
+  useEffect(() => {
+    if (isHidden || isLoading) {
+      lastCenteredIndexRef.current = -1
+    }
+  }, [isHidden, isLoading])
   useEffect(() => {
     const list = listRef.current
     if (!list || selectedIndex < 0) return
+    if (selectedIndex === lastCenteredIndexRef.current) return
+    lastCenteredIndexRef.current = selectedIndex
     const card = list.querySelector<HTMLElement>('.thumbnail-card-selected')
     if (card) {
       card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       return
     }
+    const liveScrollTop = list.scrollTop
+    const liveViewportHeight = list.clientHeight
     const itemTop = selectedIndex * rowStep
     const itemBottom = itemTop + rowHeight
-    if (itemTop < scrollTop || itemBottom > scrollTop + viewportHeight) {
-      list.scrollTop = Math.max(0, itemTop - (viewportHeight - rowHeight) / 2)
+    if (itemTop < liveScrollTop || itemBottom > liveScrollTop + liveViewportHeight) {
+      list.scrollTop = Math.max(0, itemTop - (liveViewportHeight - rowHeight) / 2)
     }
-  }, [selectedIndex, rowStep, rowHeight, scrollTop, viewportHeight])
+  }, [selectedIndex, rowStep, rowHeight, isHidden, isLoading])
 
   if (isHidden) {
     return null

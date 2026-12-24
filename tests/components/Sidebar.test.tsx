@@ -132,4 +132,42 @@ describe('Sidebar Component', () => {
     
     expect(defaultProps.onImageSelect).toHaveBeenCalledWith(1)
   })
+
+  it('does not reverse user scrolls — re-centers only when selection changes', () => {
+    // Regression: the keep-in-view effect used to depend on scroll state,
+    // so any scroll that moved the selection out of view was instantly
+    // undone — the list was impossible to scroll manually.
+    const manyImages: ImageItem[] = Array.from({ length: 100 }, (_, i) => ({
+      path: `/test/img${i}.jpg`,
+      name: `img${i}.jpg`,
+      size: 1024000,
+      modifiedTime: 1704067200000,
+      width: 1920,
+      height: 1080,
+      resolution: 2073600,
+      mimeType: 'image/jpeg',
+      isAnimated: false,
+    }))
+    const { container, rerender } = render(
+      <Sidebar {...defaultProps} images={manyImages} selectedIndex={0} />,
+    )
+    const list = container.querySelector('.thumbnail-list') as HTMLElement
+    expect(list).toBeTruthy()
+
+    // Simulate the user scrolling far away from the selection.
+    list.scrollTop = 5000
+    list.dispatchEvent(new Event('scroll'))
+
+    // The scroll position must survive — it is the user's, not the app's.
+    expect(list.scrollTop).toBe(5000)
+
+    // Positive control: a selection change far away DOES re-center.
+    rerender(<Sidebar {...defaultProps} images={manyImages} selectedIndex={0} />)
+    list.scrollTop = 0
+    list.dispatchEvent(new Event('scroll'))
+    rerender(<Sidebar {...defaultProps} images={manyImages} selectedIndex={60} />)
+    // happy-dom has no layout, so the mounted-card path can't run — the
+    // fallback math assigns scrollTop toward the selection instead.
+    expect(list.scrollTop).toBeGreaterThan(0)
+  })
 })
