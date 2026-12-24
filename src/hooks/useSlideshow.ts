@@ -32,8 +32,18 @@ export function useSlideshow({ isPlaying, config, imageCount, currentIndex, onNa
   }
 
   useEffect(() => {
-    if (!isPlaying || imageCount === 0) {
+    if (!isPlaying) {
       stopTimer()
+      return
+    }
+
+    // The list emptying mid-show (e.g. a tag filter excluding everything)
+    // must END the show: stopping the timer alone leaves isPlaying true
+    // forever, with the "playing" indicator stuck on screen and no timer
+    // running — a zombie state.
+    if (imageCount === 0) {
+      stopTimer()
+      onStopRef.current?.()
       return
     }
 
