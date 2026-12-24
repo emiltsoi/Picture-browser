@@ -12,9 +12,19 @@ import { createPreviewWarmer } from './warming.js'
 import { DEFAULT_WINDOW_STATE, sanitizeWindowState, type WindowState } from './window-state.js'
 import { installApplicationMenu } from './menu.js'
 import { createScheduler } from './scheduler.js'
+import { createDirectoryWatcher } from './watcher.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
 
 let mainWindow: BrowserWindow | null = null
+
+// Filesystem watching: disk changes in the loaded folder push a single
+// debounced event, and the renderer reloads (same-folder reload — content
+// stays put, selection preserved). Best-effort by design; see watcher.ts.
+const directoryWatcher = createDirectoryWatcher(() => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('directory:changed')
+  }
+})
 
 // Custom schemes that stream image bytes straight from disk — avoids base64
 // data URLs and per-image IPC roundtrips. Registered before app ready.
@@ -198,7 +208,11 @@ app.whenReady().then(() => {
 
   ipcMain.handle('directory:load', async (_event, directoryPath: string) => {
     try {
-      return await scanDirectory(directoryPath)
+      const images = await scanDirectory(directoryPath)
+      // Arm the watcher only on success: a failed load keeps the user's
+      // previous session — and the previous folder is what needs watching.
+      directoryWatcher.watch(directoryPath)
+      return images
     } catch {
       return null
     }
@@ -299,6 +313,7 @@ app.on('window-all-closed', () => {
 // exactly once — a failed flush must not trap the user in a quit loop.
 let quitFlushAttempted = false
 app.on('before-quit', (event) => {
+  directoryWatcher.unwatch()
   if (quitFlushAttempted || !hasPendingMetadataFlush()) {
     return
   }

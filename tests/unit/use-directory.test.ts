@@ -52,6 +52,7 @@ function makeApi(overrides: Partial<ApiType> = {}): ApiType {
     getPathForFile: vi.fn(() => '/mock/file'),
     readTagIndex: vi.fn(async () => null),
     onFileOpenedFromAssociation: vi.fn(() => () => {}),
+    onDirectoryChanged: vi.fn(() => () => {}),
     onMenuAction: vi.fn(() => () => {}),
     ...overrides,
   }
@@ -303,5 +304,152 @@ describe('useDirectory', () => {
     // Only the cache miss goes through the slow header-read path.
     expect(api.loadDimensions).toHaveBeenCalledWith(['/a/2.jpg'])
     expect(result.current.images[1]).toMatchObject({ width: 1920, height: 1080, resolution: 1920 * 1080 })
+  })
+
+  describe('file watching', () => {
+    function captureWatcherCallback(api: ApiType): { fire: () => void } {
+      const registered = (api.onDirectoryChanged as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as (() => void) | undefined
+      return { fire: () => registered?.() }
+    }
+
+    it('reloads the loaded folder when a change event arrives, preserving selection by path', async () => {
+      const images = [makeImage('/a/1.jpg'), makeImage('/a/2.jpg')]
+      const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+      const { result } = renderHook(() => useDirectory({ api }))
+
+      // Settle the mount-effect chain (initial-path check + lastFolder
+      // restore) before driving loads manually — otherwise the restore can
+      // read the path this test's own first load persists and fire a
+      // spurious one-arg reload, corrupting the call accounting.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      await act(async () => {
+        await result.current.loadDirectory('/a')
+      })
+      act(() => {
+        result.current.setSelectedIndex(1)
+      })
+      const callsBefore = (api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length
+
+      await act(async () => {
+        captureWatcherCallback(api).fire()
+        await new Promise((resolve) => setTimeout(resolve, 20))
+      })
+
+      const calls = (api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls
+      expect(calls.length).toBe(callsBefore + 1)
+      // Selection preservation is observable in the state, not the mock:
+      // the preferred path is internal to the hook and never crosses IPC.
+      // Without it the reload would reset the selection to index 0.
+      expect(result.current.selectedIndex).toBe(1)
+    })
+
+    it('ignores change events before any folder has loaded', async () => {
+      const api = makeApi()
+      renderHook(() => useDirectory({ api }))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      const callsBefore = (api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length
+
+      await act(async () => {
+        captureWatcherCallback(api).fire()
+        await Promise.resolve()
+      })
+
+      expect((api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length).toBe(callsBefore)
+    })
+
+    it('coalesces events during an in-flight load into one trailing reload', async () => {
+      const images = [makeImage('/a/1.jpg')]
+      const gate = deferred<ImageItem[]>()
+      const loadMock = vi.fn()
+      loadMock.mockImplementationOnce(async () => images)
+      loadMock.mockImplementationOnce(() => gate.promise)
+      loadMock.mockImplementation(async () => images)
+      const api = makeApi({ loadDirectory: loadMock })
+      const { result } = renderHook(() => useDirectory({ api }))
+
+      // Settle the mount chain first — see the first watcher test.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      // First load completes, arming the state.
+      await act(async () => {
+        await result.current.loadDirectory('/a')
+      })
+      expect(loadMock.mock.calls.length).toBe(1)
+
+      // Start a reload that hangs in flight.
+      let inflight: Promise<void> = Promise.resolve()
+      act(() => {
+        inflight = result.current.loadDirectory('/a')
+      })
+      expect(loadMock.mock.calls.length).toBe(2)
+
+      // Two events arrive mid-flight — they must coalesce.
+      act(() => {
+        captureWatcherCallback(api).fire()
+        captureWatcherCallback(api).fire()
+      })
+
+      // Let the in-flight load finish.
+      await act(async () => {
+        gate.resolve(images)
+        await inflight
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      // Exactly ONE trailing reload, not two.
+      expect(loadMock.mock.calls.length).toBe(3)
+    })
+
+    it('reloads for an event arriving just after a load completes — no stale in-flight window', async () => {
+      // Regression: in-flight-ness was derived from render-synced state,
+      // which lags actual load completion. An event in that window set the
+      // coalescing flag for a load that no longer existed, and the change
+      // never appeared on screen.
+      const images = [makeImage('/a/1.jpg')]
+      const api = makeApi({ loadDirectory: vi.fn(async () => images) })
+      const { result } = renderHook(() => useDirectory({ api }))
+
+      // Settle the mount chain first — see the first watcher test.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+
+      await act(async () => {
+        await result.current.loadDirectory('/a')
+      })
+      const callsBefore = (api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length
+
+      // Fire immediately — before any render/effect pass could sync refs.
+      await act(async () => {
+        captureWatcherCallback(api).fire()
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect((api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length).toBe(callsBefore + 1)
+
+      // And the coalescing flag must not be left set: a second event after
+      // that reload settles must trigger its own reload, not be absorbed.
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      const settled = (api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length
+      await act(async () => {
+        captureWatcherCallback(api).fire()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect((api.loadDirectory as ReturnType<typeof vi.fn>).mock.calls.length).toBe(settled + 1)
+    })
   })
 })

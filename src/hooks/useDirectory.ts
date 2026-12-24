@@ -170,6 +170,25 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   useEffect(() => {
     directoryPathRef.current = directoryPath
   })
+  // Latest-value refs for the file-watcher callback, which must not
+  // re-subscribe on every selection change.
+  const imagesRef = useRef(images)
+  const selectedIndexRef = useRef(selectedIndex)
+  useEffect(() => {
+    imagesRef.current = images
+    selectedIndexRef.current = selectedIndex
+  })
+  // In-flight load count, maintained synchronously inside loadDirectory —
+  // NOT derived from the isLoading state. A render-synced copy is stale for
+  // a window after the load actually finishes; a watcher event landing in
+  // that window would set the coalescing flag for a load that no longer
+  // exists, and no completing load would ever consume it — the change
+  // silently never appeared.
+  const activeLoadsRef = useRef(0)
+  // Coalescing: file events that arrive while a load is in flight don't
+  // stack up — the in-flight scan is a snapshot that may miss them, so one
+  // trailing reload runs after it completes.
+  const watcherReloadPendingRef = useRef(false)
 
   const loadDirectory = useCallback(async (nextPath?: string, preferredFilePath?: string) => {
     if (!api) {
@@ -185,6 +204,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
     }
 
     const requestId = ++loadRequestIdRef.current
+    activeLoadsRef.current++
     setIsLoading(true)
     // Content is stale while a DIFFERENT folder is being loaded — the list
     // on screen belongs to somewhere else. Reloading the same folder (manual
@@ -250,11 +270,24 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       // Same principle as the null-result path above: report, don't destroy.
       setError(loadError instanceof Error ? loadError.message : 'Failed to load the directory.')
     } finally {
+      activeLoadsRef.current--
       if (requestId === loadRequestIdRef.current) {
         setIsLoading(false)
         // Success or failure, the in-flight switch is over: what remains on
         // screen is the user's session, truthful for the folder it belongs to.
         setContentStale(false)
+        // File events arrived mid-load: the scan that just finished was a
+        // snapshot that may predate them, so one trailing reload settles it.
+        // Only when nothing is still in flight — overlapping loads each get
+        // their own snapshot, and the last one covers everything before it.
+        if (watcherReloadPendingRef.current && activeLoadsRef.current === 0) {
+          watcherReloadPendingRef.current = false
+          const path = loadedDirectoryPathRef.current
+          if (path) {
+            const selected = imagesRef.current[selectedIndexRef.current]
+            void loadDirectory(path, selected?.path)
+          }
+        }
       }
     }
   }, [api])
@@ -315,6 +348,29 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
     return api.onFileOpenedFromAssociation((filePath) => {
       const parentDirectory = getParentDirectory(filePath)
       void loadDirectory(parentDirectory, filePath)
+    })
+  }, [api, loadDirectory])
+
+  // File watching: the main process pushes one debounced event when the
+  // loaded folder changes on disk. The reload preserves the session —
+  // same-folder reloads don't flash or re-scroll, and the selection follows
+  // its path. Events during an in-flight load coalesce into one trailing
+  // reload instead of stacking.
+  useEffect(() => {
+    if (!api?.onDirectoryChanged) {
+      return
+    }
+    return api.onDirectoryChanged(() => {
+      if (activeLoadsRef.current > 0) {
+        watcherReloadPendingRef.current = true
+        return
+      }
+      const path = loadedDirectoryPathRef.current
+      if (!path) {
+        return
+      }
+      const selected = imagesRef.current[selectedIndexRef.current]
+      void loadDirectory(path, selected?.path)
     })
   }, [api, loadDirectory])
 

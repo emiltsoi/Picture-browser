@@ -23,6 +23,11 @@ const api = {
     ipcRenderer.on('file:opened-from-association', listener)
     return () => ipcRenderer.removeListener('file:opened-from-association', listener)
   },
+  onDirectoryChanged: (callback: () => void) => {
+    const listener = () => callback()
+    ipcRenderer.on('directory:changed', listener)
+    return () => ipcRenderer.removeListener('directory:changed', listener)
+  },
   onMenuAction: (callback: (action: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, action: string) => callback(action)
     ipcRenderer.on('menu:action', listener)
