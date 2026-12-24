@@ -172,4 +172,43 @@ describe('Sidebar Component', () => {
     // fallback math assigns scrollTop toward the selection instead.
     expect(list.scrollTop).toBeGreaterThan(0)
   })
+
+  it('re-centers when thumbnail geometry changes under an unchanged selection', () => {
+    // Changing thumbnail size alters rowStep/rowHeight, so the selected
+    // card's pixel position moves even though selectedIndex is the same.
+    // Keying the centering memo on the index alone stranded the selection
+    // outside the viewport after a size change.
+    const manyImages: ImageItem[] = Array.from({ length: 100 }, (_, i) => ({
+      path: `/test/img${i}.jpg`,
+      name: `img${i}.jpg`,
+      size: 1024000,
+      modifiedTime: 1704067200000,
+      width: 1920,
+      height: 1080,
+      resolution: 2073600,
+      mimeType: 'image/jpeg',
+      isAnimated: false,
+    }))
+    const { container, rerender } = render(
+      <Sidebar {...defaultProps} images={manyImages} selectedIndex={60} />,
+    )
+    const list = container.querySelector('.thumbnail-list') as HTMLElement
+
+    // Centering already happened for the initial geometry — reset the key
+    // baseline by scrolling manually (user scroll survives, per above).
+    list.scrollTop = 0
+    list.dispatchEvent(new Event('scroll'))
+    expect(list.scrollTop).toBe(0)
+
+    // A size change must re-center even though the selection never moved.
+    rerender(
+      <Sidebar
+        {...defaultProps}
+        images={manyImages}
+        selectedIndex={60}
+        thumbnailSize={{ width: 192, height: 144 }}
+      />,
+    )
+    expect(list.scrollTop).toBeGreaterThan(0)
+  })
 })

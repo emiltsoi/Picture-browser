@@ -116,26 +116,31 @@ export default function Sidebar({
     }
   }, [isHidden, isLoading])
 
-  // Keep the selected thumbnail in view — but ONLY when the selection
-  // changes. Depending on scrollTop here made the effect fire on every user
-  // scroll and immediately reverse it: the list was impossible to scroll
-  // away from the selection. The selected card may not be mounted when it's
-  // outside the virtualized window, so fall back to scroll math against the
-  // list's live geometry (read, not subscribed).
-  const lastCenteredIndexRef = useRef(-1)
-  // The list unmounts entirely while hidden (picture mode) or reloading;
-  // the fresh element starts at scrollTop 0, so the next visible render
-  // must re-center even though the selection index never changed.
+  // Keep the selected thumbnail in view — but ONLY when the selection or
+  // the layout geometry changes. Depending on scrollTop here made the
+  // effect fire on every user scroll and immediately reverse it: the list
+  // was impossible to scroll away from the selection. The selected card may
+  // not be mounted when it's outside the virtualized window, so fall back
+  // to scroll math against the list's live geometry (read, not subscribed).
+  //
+  // Geometry participates in the key because changing thumbnail size alters
+  // rowStep/rowHeight under an unchanged selection — without it the
+  // selection could sit outside the viewport after a resize. The list also
+  // unmounts entirely while hidden (picture mode) or reloading; the fresh
+  // element starts at scrollTop 0, so hiding invalidates the key and the
+  // next visible render re-centers. One effect, so no declaration-order
+  // coupling between reset and centering.
+  const lastCenteredKeyRef = useRef('')
   useEffect(() => {
     if (isHidden || isLoading) {
-      lastCenteredIndexRef.current = -1
+      lastCenteredKeyRef.current = ''
+      return
     }
-  }, [isHidden, isLoading])
-  useEffect(() => {
     const list = listRef.current
     if (!list || selectedIndex < 0) return
-    if (selectedIndex === lastCenteredIndexRef.current) return
-    lastCenteredIndexRef.current = selectedIndex
+    const key = `${selectedIndex}:${rowStep}:${rowHeight}`
+    if (key === lastCenteredKeyRef.current) return
+    lastCenteredKeyRef.current = key
     const card = list.querySelector<HTMLElement>('.thumbnail-card-selected')
     if (card) {
       card.scrollIntoView({ block: 'nearest', inline: 'nearest' })
