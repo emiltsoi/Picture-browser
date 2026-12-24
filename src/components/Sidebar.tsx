@@ -17,6 +17,10 @@ interface SidebarProps {
   thumbnailSize: { width: number; height: number }
   statusText: string
   isLoading: boolean
+  // True only when the in-flight load is for a DIFFERENT folder — the
+  // content on screen belongs elsewhere, so skeletons replace it. False
+  // for same-folder reloads: the content stays truthful and visible.
+  contentStale?: boolean
   isHidden: boolean
   tagIndex?: TagIndex | null
 }
@@ -88,6 +92,7 @@ export default function Sidebar({
   thumbnailSize,
   statusText,
   isLoading,
+  contentStale = true,
   isHidden,
   tagIndex,
 }: SidebarProps) {
@@ -131,8 +136,12 @@ export default function Sidebar({
   // next visible render re-centers. One effect, so no declaration-order
   // coupling between reset and centering.
   const lastCenteredKeyRef = useRef('')
+  // Skeletons, content hiding, and centering invalidation only apply when
+  // the content is actually displaced — a different folder loading. A
+  // same-folder reload leaves everything on screen truthful and untouched.
+  const disruptContent = isLoading && contentStale
   useEffect(() => {
-    if (isHidden || isLoading) {
+    if (isHidden || disruptContent) {
       lastCenteredKeyRef.current = ''
       return
     }
@@ -153,7 +162,7 @@ export default function Sidebar({
     if (itemTop < liveScrollTop || itemBottom > liveScrollTop + liveViewportHeight) {
       list.scrollTop = Math.max(0, itemTop - (liveViewportHeight - rowHeight) / 2)
     }
-  }, [selectedIndex, rowStep, rowHeight, isHidden, isLoading])
+  }, [selectedIndex, rowStep, rowHeight, isHidden, disruptContent])
 
   if (isHidden) {
     return null
@@ -174,7 +183,7 @@ export default function Sidebar({
         <span aria-live="polite">{statusText}</span>
         {isLoading ? <span>Loading...</span> : null}
       </div>
-      {isLoading ? (
+      {disruptContent ? (
         <div className="thumbnail-list" style={{
           '--thumbnail-width': `${thumbnailSize.width}px`,
           '--thumbnail-height': `${thumbnailSize.height}px`,
@@ -201,7 +210,7 @@ export default function Sidebar({
         style={{
           '--thumbnail-width': `${thumbnailSize.width}px`,
           '--thumbnail-height': `${thumbnailSize.height}px`,
-          visibility: isLoading ? 'hidden' : 'visible',
+          visibility: disruptContent ? 'hidden' : 'visible',
         } as React.CSSProperties}
         role="listbox"
         aria-label="Thumbnails"

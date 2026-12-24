@@ -73,6 +73,7 @@ export default function App() {
     setSelectedIndex,
     tagIndex,
     isLoading,
+    contentStale,
     error,
     setError,
     loadDirectory,
@@ -514,6 +515,7 @@ export default function App() {
           thumbnailSize={thumbnailSize}
           statusText={statusText}
           isLoading={isLoading}
+          contentStale={contentStale}
           isHidden={isPictureMode}
           tagIndex={tagIndex}
         />

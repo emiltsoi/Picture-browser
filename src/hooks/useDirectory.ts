@@ -151,6 +151,14 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   // The path of the folder actually loaded — distinct from directoryPath,
   // which is input-box state the user can edit without loading anything.
   const [loadedDirectoryPath, setLoadedDirectoryPath] = useState('')
+  // True while a load of a DIFFERENT folder is in flight — the content on
+  // screen belongs elsewhere. False during same-folder reloads so refreshes
+  // (manual or file-watcher) don't flash skeletons or reset scroll.
+  const [contentStale, setContentStale] = useState(false)
+  const loadedDirectoryPathRef = useRef(loadedDirectoryPath)
+  useEffect(() => {
+    loadedDirectoryPathRef.current = loadedDirectoryPath
+  })
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [tagIndex, setTagIndex] = useState<TagIndex | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -178,6 +186,11 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
 
     const requestId = ++loadRequestIdRef.current
     setIsLoading(true)
+    // Content is stale while a DIFFERENT folder is being loaded — the list
+    // on screen belongs to somewhere else. Reloading the same folder (manual
+    // refresh, file-watcher event) leaves content truthful, and the UI must
+    // not flash skeletons or reset scroll over it.
+    setContentStale(pathToLoad !== loadedDirectoryPathRef.current)
     setError('')
 
     try {
@@ -239,6 +252,9 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
     } finally {
       if (requestId === loadRequestIdRef.current) {
         setIsLoading(false)
+        // Success or failure, the in-flight switch is over: what remains on
+        // screen is the user's session, truthful for the folder it belongs to.
+        setContentStale(false)
       }
     }
   }, [api])
@@ -305,6 +321,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   return {
     directoryPath,
     loadedDirectoryPath,
+    contentStale,
     setDirectoryPath,
     images,
     selectedIndex,
