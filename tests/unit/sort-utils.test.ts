@@ -118,4 +118,27 @@ describe('sortImages', () => {
     sortImages(original, 'name', 'asc')
     expect(original.map((i) => i.name)).toEqual(copy.map((i) => i.name))
   })
+
+  it('keeps ties in scan order when sorting descending', () => {
+    // Three same-size files in scan order a,b,c: descending must not flip
+    // them to c,b,a — reverse() did exactly that.
+    const images = [
+      makeImage({ path: '/a.jpg', name: 'a.jpg', size: 1000 }),
+      makeImage({ path: '/b.jpg', name: 'b.jpg', size: 1000 }),
+      makeImage({ path: '/c.jpg', name: 'c.jpg', size: 1000 }),
+      makeImage({ path: '/big.jpg', name: 'big.jpg', size: 9000 }),
+    ]
+    const sorted = sortImages(images, 'size', 'desc')
+    expect(sorted.map((i) => i.name)).toEqual(['big.jpg', 'a.jpg', 'b.jpg', 'c.jpg'])
+  })
+
+  it('keeps ties in scan order when sorting ascending', () => {
+    const images = [
+      makeImage({ path: '/a.jpg', name: 'a.jpg', modifiedTime: 5000 }),
+      makeImage({ path: '/b.jpg', name: 'b.jpg', modifiedTime: 5000 }),
+      makeImage({ path: '/c.jpg', name: 'c.jpg', modifiedTime: 5000 }),
+    ]
+    const sorted = sortImages(images, 'modified', 'asc')
+    expect(sorted.map((i) => i.name)).toEqual(['a.jpg', 'b.jpg', 'c.jpg'])
+  })
 })

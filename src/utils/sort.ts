@@ -32,6 +32,11 @@ export function compareValues(a: ImageItem, b: ImageItem, field: SortField) {
 }
 
 export function sortImages(images: ImageItem[], field: SortField, direction: SortDirection) {
-  const sorted = [...images].sort((a, b) => compareValues(a, b, field))
-  return direction === 'asc' ? sorted : sorted.reverse()
+  // Negate the comparator rather than reversing the sorted array: reverse()
+  // inverts EVERYTHING, including the scan order of items that compare equal
+  // — descending size sort showed same-size files backwards. A stable sort
+  // with a negated comparator keeps ties in their original order in both
+  // directions.
+  const sign = direction === 'asc' ? 1 : -1
+  return [...images].sort((a, b) => sign * compareValues(a, b, field))
 }
