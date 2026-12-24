@@ -1,8 +1,14 @@
 // Benchmark: new phased directory-loading pipeline (scan skeleton → streamed
 // metadata → dimension backfill), cold vs warm metadata cache.
 // Run with: electron scripts/bench/bench-scan.cjs <album-dir>
+//
+// The cold phase runs in a child process: the in-memory metadata map is
+// populated on first use within a process, so a "cold" run inside the same
+// process that already ran warm would read memory, not disk, and report a
+// warm number under a cold label.
 const { app } = require('electron')
 const fs = require('node:fs')
+const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 
 function fmt(ms) {
@@ -61,20 +67,34 @@ async function main() {
   console.log('=== Phased pipeline benchmark ===')
   console.log(`Album: ${albumDir}`)
 
-  // Cold: wipe the metadata cache entirely.
+  if (process.env.PB_BENCH_COLD === '1') {
+    await runPipeline('COLD (child process, empty metadata cache)')
+    console.log('')
+    app.exit(0)
+    return
+  }
+
+  // Cold: wipe the metadata cache entirely, then measure in a child process
+  // whose in-memory map starts empty — the only honest cold measurement.
   const cachePath = getMetadataCachePath()
   fs.rmSync(cachePath, { force: true })
-  // The in-memory cache is already populated within this process from module
-  // state — so cold/warm must be separate process runs for full accuracy.
-  // Here: first run is cold only if the cache file was absent at require time.
-  const cold = await runPipeline('COLD (no metadata cache)')
+  const child = spawnSync(process.execPath, [__filename, albumDir], {
+    env: { ...process.env, PB_BENCH_COLD: '1' },
+    encoding: 'utf8',
+  })
+  const coldOutput = child.stdout || ''
+  console.log(coldOutput)
+  const coldTotalMatch = coldOutput.match(/Total to complete metadata: ([\d.]+)(ms|s)/)
+  const coldTotalMs = coldTotalMatch
+    ? parseFloat(coldTotalMatch[1]) * (coldTotalMatch[2] === 's' ? 1000 : 1)
+    : NaN
 
   // Warm: same process — the cold run populated both memory and disk cache.
   const warm = await runPipeline('WARM (metadata cache populated)')
 
   console.log('=== Summary vs baseline ===')
   console.log(`First paint possible: ${fmt(warm.scanMs)} (baseline: scan-blocked, 13ms local / seconds on network)`)
-  console.log(`Resolution sort fully correct after: ${fmt(warm.scanMs + warm.metaMs + warm.dimMs)} warm vs ${fmt(cold.scanMs + cold.metaMs + cold.dimMs)} cold (baseline: 508ms local / worse on network)`)
+  console.log(`Resolution sort fully correct after: ${fmt(warm.scanMs + warm.metaMs + warm.dimMs)} warm vs ${fmt(coldTotalMs)} cold (baseline: 508ms local / worse on network)`)
   console.log(`Cache misses on warm run: ${warm.misses} (0 = zero header reads)`)
 
   app.exit(0)

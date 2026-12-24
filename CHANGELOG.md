@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **File watching**: the loaded folder is watched (debounced, best-effort) and reloads itself when it changes on disk — same-folder reloads keep content on screen and preserve the selection by path; events during an in-flight load coalesce into one trailing reload
+- **Edit menu** (cut/copy/paste/select-all) so the standard accelerators work in the renderer's inputs
+- **Content-security policy** on the renderer document
+- **Discriminated directory-load errors**: the banner now reports why a load failed ("not a directory", "permission denied") instead of a generic message
+- **Benchmark npm scripts** (`bench:dataset`, `bench:scan`, `bench:thumbs`, `bench:decode`, `bench:e2e`)
+
+### Fixed
+- **Cache keys normalised for Windows**: case and separator variants of the same file collapsed to one cache entry and one decode across thumbnails, previews and the metadata cache
+- **Cache caps enforced during the session**, not only at startup; thumbnail cleanup runs at bounded concurrency instead of an unbounded fan-out
+- **Warming throughput**: generations submit to the scheduler in bounded batches instead of one at a time, and existence checks are memoised per content identity so re-walks cost nothing
+- **Metadata cache**: snapshot keys normalised on load as well as write; the quit-time flush and the debounced flush can no longer clobber each other's temp file
+- **Association opens no longer dropped**: paths arriving before the renderer's listener attaches are parked and handed over by the first `get-initial-path` call; `initialFilePath` clears after first use
+- **Tag index shape validated** before reaching the renderer; a hand-edited `_tags.json` with a wrong shape is ignored with a log instead of poisoning the filter UI
+- **Metadata stream now carries mimeType and isAnimated**, so animated originals are recognised without a second pass
+- **Neighbor prefetch**: bounded to four in-flight decodes (the prefetch URL is byte-identical to the display URL and rides the interactive lane), measured against the real viewer stage instead of the window, and cleared when the folder changes
+- **Touch pan**: one-finger drag pans an overflowing image; the grab cursor only shows while the image can actually pan
+- **Error banner** sits above the viewer info bar; **thumbnail tag rows** no longer clip at small sizes; **filled toolbar buttons** meet WCAG AA contrast on the darker accent
+- **Benchmarks tell the truth**: the cold scan phase runs in a child process (the old in-process "cold" run was a warm number), the e2e userData directory is wiped between runs, and the dataset weight note matches measurement
+
+### Changed
+- CI gains a concurrency group and a timeout; the renderer build and coverage were already gated
+- Planning documents closed out; UI plan checkboxes synced with verified reality
+
 ## [1.4.4] - 2026-12-25
 
 Hardening release — fifteen correctness fixes from an independent code review, plus tooling that makes the next review redundant.

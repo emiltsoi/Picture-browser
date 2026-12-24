@@ -9,7 +9,10 @@ const WIDTH = 6000
 const HEIGHT = 4000
 const QUALITY = 85
 // Noise amplitude: full-random bytes barely compress (unrealistic ~20MB files);
-// scaling noise toward mid-gray yields photo-like JPEG sizes (~4-8MB).
+// scaling noise toward mid-gray yields photo-like JPEG sizes. Measured at this
+// scale: ~9.8-10.4MB per 6000x4000 frame at q85 — heavier than the ~4-8MB the
+// original design note claimed, so every bench measures a ~2.5x heavier album
+// than the note described. Change the scale only if you regenerate the album.
 const NOISE_SCALE = 0.35
 
 async function main() {

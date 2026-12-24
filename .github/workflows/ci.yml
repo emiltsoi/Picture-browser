@@ -10,6 +10,10 @@ jobs:
     # Windows matches the primary dev platform; several tests exercise
     # platform path semantics.
     runs-on: windows-latest
+    timeout-minutes: 20
+    concurrency:
+      group: ci-${{ github.ref }}
+      cancel-in-progress: true
 
     steps:
       - uses: actions/checkout@v4

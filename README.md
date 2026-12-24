@@ -148,6 +148,12 @@ Generated folders such as `node_modules`, `dist`, `dist-electron`, and `release`
 | `npm run lint` | Run eslint |
 | `npm run test` | Run the vitest suite in watch mode |
 | `npm run test:run` | Run the vitest suite once |
+| `npm run test:coverage` | Run the suite with v8 coverage (report in `coverage/`) |
+| `npm run bench:dataset` | Generate the synthetic benchmark album into `bench-data/` |
+| `npm run bench:scan` | Phased directory-load pipeline, cold (child process) vs warm |
+| `npm run bench:thumbs` | Thumbnail generation latency and throughput |
+| `npm run bench:decode` | Full-original decode latency over the pbimg protocol |
+| `npm run bench:e2e` | End-to-end navigation latency over CDP against the built app |
 | `npm run preview` | Preview the Vite renderer build |
 | `npm run dist:win` | Build the Windows x64 installer |
 | `npm run dist:mac` | Build the macOS dmg (requires macOS) |

@@ -59,6 +59,9 @@ async function main() {
   // Isolated userData so benches never touch the real app's caches and
   // cold/warm state is controlled entirely by wiping bench-data/prev-userdata.
   const benchUserData = path.resolve('bench-data/prev-userdata')
+  // Wipe, don't just mkdir: a surviving userData directory makes every run
+  // after the first warm by accident, and the comment below claimed otherwise.
+  fs.rmSync(benchUserData, { recursive: true, force: true })
   fs.mkdirSync(benchUserData, { recursive: true })
 
   const spawnTime = performance.now()
