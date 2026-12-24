@@ -30,8 +30,16 @@ export function createScheduler(concurrency = DEFAULT_CONCURRENCY) {
 
   function start(task: Task<unknown>) {
     inflight++
-    task
-      .run()
+    // A synchronously-throwing run() must still settle the task: letting the
+    // exception escape here skips the finally, leaks the lane permanently,
+    // and after enough of them the non-interactive tiers silently die.
+    let result: Promise<unknown>
+    try {
+      result = task.run()
+    } catch (error) {
+      result = Promise.reject(error)
+    }
+    result
       .then(task.resolve, task.reject)
       .finally(() => {
         inflight--

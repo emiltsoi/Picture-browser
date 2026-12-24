@@ -99,4 +99,33 @@ describe('decode scheduler', () => {
     // The lane must still be usable afterwards.
     await expect(schedule(TIER_INTERACTIVE, async () => 'fine')).resolves.toBe('fine')
   })
+
+  it('a synchronously-throwing task rejects its promise and releases the lane', async () => {
+    const schedule = createScheduler(1)
+
+    // Throwing synchronously (not returning a rejected promise) used to leak
+    // the lane: enough of these and every non-interactive tier starved.
+    await expect(
+      schedule(TIER_VISIBLE, () => {
+        throw new Error('sync explosion')
+      }),
+    ).rejects.toThrow('sync explosion')
+
+    await expect(schedule(TIER_VISIBLE, async () => 'lane survived')).resolves.toBe('lane survived')
+  })
+
+  it('saturation with sync-throwing tasks cannot starve the lanes', async () => {
+    const schedule = createScheduler(2)
+
+    // Fill and drain the lanes several times over with sync throwers.
+    for (let i = 0; i < 8; i++) {
+      await expect(
+        schedule(TIER_VISIBLE, () => {
+          throw new Error('boom')
+        }),
+      ).rejects.toThrow('boom')
+    }
+
+    await expect(schedule(TIER_VISIBLE, async () => 'still scheduling')).resolves.toBe('still scheduling')
+  })
 })
