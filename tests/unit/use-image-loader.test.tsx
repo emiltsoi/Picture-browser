@@ -8,7 +8,7 @@ function makeImage(path: string, width: number | null = null): ImageItem {
     path,
     name: path.split(/[\\/]/).pop() ?? path,
     size: 1,
-    modifiedTime: 0,
+    modifiedTime: 1000,
     width,
     height: width,
     resolution: width !== null ? width * width : null,
@@ -35,7 +35,7 @@ describe('useImageLoader', () => {
     const image = makeImage('/a/1.jpg')
     const { result } = renderLoader({ selectedImage: image, filteredImages: [image] })
 
-    expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F1.jpg')
+    expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F1.jpg&v=1000&sz=1')
     expect(result.current.isImageLoading).toBe(true)
   })
 
@@ -86,6 +86,6 @@ describe('useImageLoader', () => {
 
     expect(result.current.isImageLoading).toBe(true)
     expect(result.current.naturalImageSize).toEqual({ width: 0, height: 0 })
-    expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F2.jpg')
+    expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F2.jpg&v=1000&sz=1')
   })
 })

@@ -93,8 +93,8 @@ describe('getDisplayUrl', () => {
   })
 
   it('returns an original URL when the original is required', () => {
-    expect(getDisplayUrl(makeImage(), 'actual', 100)).toBe(
-      `pbimg://local/?path=${encodeURIComponent('/img/photo.jpg')}`,
+    expect(getDisplayUrl(makeImage({ modifiedTime: 1234567890 }), 'actual', 100)).toBe(
+      `pbimg://local/?path=${encodeURIComponent('/img/photo.jpg')}&v=1234567890&sz=10000000`,
     )
   })
 })
