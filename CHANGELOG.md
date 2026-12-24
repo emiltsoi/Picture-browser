@@ -5,7 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.5] - 2026-12-25
+
+The review-round release: file watching, shell hardening, error fidelity, cache and warming throughput — plus test coverage of the composition core (60% → 76% lines).
 
 ### Added
 - **File watching**: the loaded folder is watched (debounced, best-effort) and reloads itself when it changes on disk — same-folder reloads keep content on screen and preserve the selection by path; events during an in-flight load coalesce into one trailing reload
@@ -26,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Touch pan**: one-finger drag pans an overflowing image; the grab cursor only shows while the image can actually pan
 - **Error banner** sits above the viewer info bar; **thumbnail tag rows** no longer clip at small sizes; **filled toolbar buttons** meet WCAG AA contrast on the darker accent
 - **Benchmarks tell the truth**: the cold scan phase runs in a child process (the old in-process "cold" run was a warm number), the e2e userData directory is wiped between runs, and the dataset weight note matches measurement
+- **Warming memo completes on success**: a generated preview now updates the existence memo — previously every post-navigation re-walk re-submitted generations for exactly the files warming itself produced; failed generations deliberately retry next walk
+- **Renderer crash-loop guard**: crash recovery caps at three reloads per minute — a renderer that crashes deterministically no longer loops forever
+- **Zero-coverage cores tested**: `App.tsx` composition and the viewer transform gain real tests — boot, keyboard ownership, drop-to-open, touch pan, pinch, cursor affordance
 
 ### Changed
 - CI gains a concurrency group and a timeout; the renderer build and coverage were already gated
