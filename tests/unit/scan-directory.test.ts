@@ -156,7 +156,15 @@ describe('loadMetadata', () => {
     const results = await loadMetadata(['/img/a.jpg'])
 
     expect(results).toEqual([
-      { path: '/img/a.jpg', size: 2048, modifiedTime: 1700000000000, width: null, height: null },
+      {
+        path: '/img/a.jpg',
+        size: 2048,
+        modifiedTime: 1700000000000,
+        width: null,
+        height: null,
+        mimeType: 'image/jpeg',
+        isAnimated: false,
+      },
     ])
   })
 

@@ -76,6 +76,8 @@ async function fillMetadata(
           width: meta.width,
           height: meta.height,
           resolution: computeResolution(meta.width, meta.height),
+          mimeType: meta.mimeType,
+          isAnimated: meta.isAnimated,
           metadataPending: false,
         })),
       )
@@ -226,7 +228,7 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
       if (imagesResult.status === 'rejected') {
         throw imagesResult.reason
       }
-      const loadedImages = imagesResult.value
+      const load = imagesResult.value
       const tagData = tagsResult.status === 'fulfilled' ? tagsResult.value : null
       if (tagsResult.status === 'rejected') {
         console.warn('Tag index unreadable; continuing without tags:', tagsResult.reason)
@@ -237,13 +239,14 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
         return
       }
 
-      if (loadedImages === null) {
+      if (!load.ok) {
         // The folder can't be read — but destroying the user's current
         // session over a typo or an unplugged network drive is worse than
-        // useless. Keep what they have; the banner says what happened.
-        setError('Directory not found or inaccessible.')
+        // useless. Keep what they have; the banner says WHY it happened.
+        setError(load.message)
         return
       }
+      const loadedImages = load.images
 
       setDirectoryPath(pathToLoad)
       setLoadedDirectoryPath(pathToLoad)

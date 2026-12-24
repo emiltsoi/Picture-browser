@@ -32,6 +32,17 @@ export function installApplicationMenu(getWindow: () => BrowserWindow | null) {
 
   const template: MenuItemConstructorOptions[] = [
     {
+      // Edit roles give the renderer's inputs working Ctrl+C/V/X/A: without
+      // them the standard accelerators are dead in a hidden-menu-bar app.
+      label: 'Edit',
+      submenu: [
+        { role: 'cut' },
+        { role: 'copy' },
+        { role: 'paste' },
+        { role: 'selectAll' },
+      ],
+    },
+    {
       label: 'File',
       submenu: [
         { label: 'Open Folder…', click: forward('open-folder') },

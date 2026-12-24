@@ -1,14 +1,14 @@
 /// <reference types="vite/client" />
 
-import type { ImageItem, TagIndex } from './types'
+import type { DirectoryLoadResult, TagIndex } from './types'
 
 declare global {
   interface Window {
     pictureBrowserAPI?: {
       pickDirectory: (defaultPath?: string) => Promise<string | null>
       pickImageFile: (defaultPath?: string) => Promise<string | null>
-      loadDirectory: (directoryPath: string) => Promise<ImageItem[] | null>
-      loadMetadata: (paths: string[]) => Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null }>>
+      loadDirectory: (directoryPath: string) => Promise<DirectoryLoadResult>
+      loadMetadata: (paths: string[]) => Promise<Array<{ path: string; size: number; modifiedTime: number; width: number | null; height: number | null; mimeType: string; isAnimated: boolean }>>
       loadDimensions: (paths: string[]) => Promise<Array<{ path: string; width: number | null; height: number | null }>>
       warmPreviews: (items: Array<{ path: string; mtime: number; size: number }>) => Promise<void>
       toggleFullscreen: () => Promise<boolean>

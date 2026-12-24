@@ -106,4 +106,39 @@ describe('createDirectoryWatcher', () => {
     }).not.toThrow()
     watcher.unwatch()
   })
+
+  it('treats a same-path watch as a no-op — one handle, one fire', async () => {
+    const dir = makeTmpDir()
+    let calls = 0
+    const watcher = createDirectoryWatcher(() => {
+      calls++
+    }, 40)
+    watcher.watch(dir)
+    watcher.watch(dir)
+    expect(watcher.watchedPath()).toBe(dir)
+
+    fs.writeFileSync(path.join(dir, 'once.jpg'), 'x')
+    await wait(120)
+    expect(calls).toBe(1)
+
+    watcher.unwatch()
+  })
+
+  it('re-arms the same path after unwatch', async () => {
+    const dir = makeTmpDir()
+    let calls = 0
+    const watcher = createDirectoryWatcher(() => {
+      calls++
+    }, 40)
+    watcher.watch(dir)
+    watcher.unwatch()
+    expect(watcher.watchedPath()).toBeNull()
+
+    watcher.watch(dir)
+    fs.writeFileSync(path.join(dir, 'again.jpg'), 'x')
+    await wait(120)
+    expect(calls).toBe(1)
+
+    watcher.unwatch()
+  })
 })

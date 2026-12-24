@@ -2,6 +2,12 @@ export type SortField = 'name' | 'size' | 'resolution' | 'modified'
 export type SortDirection = 'asc' | 'desc'
 export type FitMode = 'actual' | 'fit-width' | 'fit-height' | 'fit-screen' | 'custom'
 
+// Discriminated directory-load result: the main process reports WHY a load
+// failed, so the UI can show the reason instead of a generic banner.
+export type DirectoryLoadResult =
+  | { ok: true; images: ImageItem[] }
+  | { ok: false; code: string; message: string }
+
 export type ImageItem = {
   path: string
   name: string

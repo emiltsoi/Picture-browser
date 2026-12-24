@@ -3,8 +3,12 @@ import path from 'node:path'
 import { imageSize } from 'image-size'
 import type { ImageItem } from './types.js'
 import { SUPPORTED_EXTENSIONS } from './file-types.js'
-import { getMimeType } from './utils.js'
+import { getMimeType, mapWithConcurrency } from './utils.js'
 import { getCachedDimensions, initMetadataCache, setCachedDimensions } from './metadata-cache.js'
+
+// Re-exported for callers that imported the pool from here before it moved
+// into utils; the implementation lives in utils so the caches can share it.
+export { mapWithConcurrency } from './utils.js'
 
 // The sync imageSize() blocks the main process on disk I/O; the callback API is
 // async and internally queued, so scans don't stall other IPC handlers.
@@ -32,27 +36,6 @@ export async function getImageDimensions(filePath: string) {
       height: null,
     }
   }
-}
-
-// Simple promise pool: at most `limit` invocations of `fn` in flight. High
-// concurrency is what hides per-file latency on network shares — with serial
-// roundtrips, latency is fixed so throughput only comes from parallelism.
-export async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  fn: (item: T, index: number) => Promise<R>,
-): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  let next = 0
-  async function worker() {
-    while (next < items.length) {
-      const index = next++
-      results[index] = await fn(items[index], index)
-    }
-  }
-  const workerCount = Math.min(limit, items.length)
-  await Promise.all(Array.from({ length: workerCount }, worker))
-  return results
 }
 
 // Phase A of directory loading: names and paths only, no per-file I/O beyond
@@ -102,6 +85,8 @@ export interface MetadataResult {
   modifiedTime: number
   width: number | null
   height: number | null
+  mimeType: string
+  isAnimated: boolean
 }
 
 // Phase B: stat files at high concurrency and attach cached dimensions where
@@ -115,12 +100,15 @@ export async function loadMetadata(paths: string[]): Promise<MetadataResult[]> {
     try {
       const stats = await fs.stat(filePath)
       const cached = getCachedDimensions(filePath, stats.size, stats.mtimeMs)
+      const extension = path.extname(filePath).toLowerCase()
       return {
         path: filePath,
         size: stats.size,
         modifiedTime: stats.mtimeMs,
         width: cached?.width ?? null,
         height: cached?.height ?? null,
+        mimeType: getMimeType(extension),
+        isAnimated: extension === '.gif' || extension === '.webp',
       }
     } catch {
       return null

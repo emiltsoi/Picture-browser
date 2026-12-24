@@ -39,6 +39,29 @@ protocol.registerSchemesAsPrivileged([
 // image the user is looking at never waits behind background thumbnail churn.
 const scheduleDecode = createScheduler()
 
+// Window-level guards and process-level safety nets. The renderer is a local
+// image viewer: nothing it contains may open a new window or navigate the
+// stage away, and a stray rejection or dead renderer must leave a trace.
+function installWebContentsGuards(win: BrowserWindow) {
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  win.webContents.on('will-navigate', (event) => {
+    event.preventDefault()
+  })
+  win.webContents.on('render-process-gone', (_event, details) => {
+    console.error('Renderer process gone:', details.reason)
+    if (details.reason !== 'clean-exit') {
+      win.reload()
+    }
+  })
+}
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled rejection:', reason)
+})
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught exception:', error)
+})
+
 
 function getWindowStatePath(): string {
   return path.join(app.getPath('userData'), 'window-state.json')
@@ -72,6 +95,7 @@ function createWindow() {
     },
   })
   mainWindow = win
+  installWebContentsGuards(win)
 
   if (windowState.isMaximized) {
     win.maximize()
@@ -121,6 +145,10 @@ const gotTheLock = app.requestSingleInstanceLock()
 
 let initialFilePath: string | null = null
 let pendingOpenFilePath: string | null = null
+// Association opens that arrive before the renderer has its listener attached
+// are parked here and handed over by the first get-initial-path call, instead
+// of being dropped on the floor.
+let pendingAssociationPath: string | null = null
 
 if (!gotTheLock) {
   app.quit()
@@ -135,6 +163,7 @@ if (!gotTheLock) {
       const filePath = findImageFileInArgs(commandLine)
 
       if (filePath) {
+        pendingAssociationPath = filePath
         mainWindow.webContents.send('file:opened-from-association', filePath)
       }
     }
@@ -147,6 +176,7 @@ if (process.platform === 'darwin') {
     if (isImageFile(filePath)) {
       if (app.isReady()) {
         if (mainWindow) {
+          pendingAssociationPath = filePath
           mainWindow.webContents.send('file:opened-from-association', filePath)
         }
       } else {
@@ -159,17 +189,34 @@ if (process.platform === 'darwin') {
 initialFilePath = findImageFileInArgs(process.argv)
 
 app.whenReady().then(() => {
+  if (process.platform === 'win32') {
+    // Taskbar grouping and notifications key off this; without it Windows
+    // groups the window under the generic Electron identity.
+    app.setAppUserModelId('com.emil.picturebrowser')
+  }
   installApplicationMenu(() => mainWindow)
   void cleanupThumbnailCache()
   void cleanupPreviewCache()
   void initMetadataCache()
+  // Caps are enforced at startup only; a long browsing session can otherwise
+  // push the caches past their budgets with no eviction until restart.
+  const cleanupTimer = setInterval(() => {
+    void cleanupThumbnailCache()
+    void cleanupPreviewCache()
+  }, 30 * 60 * 1000)
+  cleanupTimer.unref?.()
 
   if (pendingOpenFilePath) {
     initialFilePath = pendingOpenFilePath
     pendingOpenFilePath = null
   }
 
-  ipcMain.handle('file:get-initial-path', () => initialFilePath || null)
+  ipcMain.handle('file:get-initial-path', () => {
+    const path = pendingAssociationPath ?? initialFilePath
+    pendingAssociationPath = null
+    initialFilePath = null
+    return path || null
+  })
   ipcMain.handle('app:get-version', () => app.getVersion())
 
   ipcMain.handle('directory:pick', async (_event, defaultPath?: unknown) => {
@@ -213,8 +260,14 @@ app.whenReady().then(() => {
       // previous session — and the previous folder is what needs watching.
       directoryWatcher.watch(directoryPath)
       return images
-    } catch {
-      return null
+    } catch (error) {
+      // Discriminated result: the renderer needs the reason, not a bare null,
+      // to tell "not a directory" from "permission denied" from "gone".
+      return {
+        ok: false as const,
+        code: 'scan-failed',
+        message: error instanceof Error ? error.message : 'Could not read the directory.',
+      }
     }
   })
 
@@ -286,7 +339,12 @@ app.whenReady().then(() => {
         return null
       }
       const content = await fs.readFile(tagsPath, 'utf-8')
-      return JSON.parse(content) as TagIndex
+      const parsed = JSON.parse(content) as unknown
+      if (!isTagIndex(parsed)) {
+        console.error('Tag index has an unexpected shape; ignoring:', tagsPath)
+        return null
+      }
+      return parsed
     } catch (error) {
       console.error('Failed to read tags index:', error)
       return null
@@ -307,6 +365,25 @@ app.on('window-all-closed', () => {
     app.quit()
   }
 })
+
+function isTagIndex(value: unknown): value is TagIndex {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const candidate = value as { images?: unknown; curatedTags?: unknown }
+  if (typeof candidate.images !== 'object' || candidate.images === null) {
+    return false
+  }
+  for (const entry of Object.values(candidate.images as Record<string, unknown>)) {
+    if (typeof entry !== 'object' || entry === null || !Array.isArray((entry as { tags?: unknown }).tags)) {
+      return false
+    }
+  }
+  if (candidate.curatedTags !== undefined && !Array.isArray(candidate.curatedTags)) {
+    return false
+  }
+  return true
+}
 
 // The debounced cache flush is unref'd by design, so quit would otherwise
 // discard everything written in the last couple of seconds. Intercept quit

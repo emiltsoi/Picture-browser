@@ -17,6 +17,9 @@ import fs from 'node:fs'
 // - The watched directory's own scan output never triggers the watcher:
 //   the app writes nothing into watched folders (caches live in userData),
 //   so there is no feedback loop to guard against.
+// - Watching is top-level only (fs.watch without `recursive`): the app's
+//   folder model is flat, so subdirectory changes are deliberately ignored
+//   rather than watched and discarded.
 const DEBOUNCE_MS = 500
 
 export interface DirectoryWatcher {
@@ -59,6 +62,8 @@ export function createDirectoryWatcher(onChanged: () => void, debounceMs = DEBOU
           debounceTimer = null
           onChanged()
         }, debounceMs)
+        // A pending debounce must never hold the event loop open on quit.
+        debounceTimer.unref?.()
       })
       watcher.on('error', () => {
         // Network drops, unmounts, permission changes. The watcher is dead
