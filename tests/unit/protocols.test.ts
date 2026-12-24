@@ -39,6 +39,18 @@ describe('protocol handlers', () => {
       expect(await response.text()).toBe('original-bytes')
     })
 
+    it('marks identity-versioned original URLs immutable', async () => {
+      const versioned = `${IMAGE_URL}&v=123&sz=456`
+      const response = await createPbimgHandler(deps)(request(versioned))
+      expect(response.headers.get('cache-control')).toContain('immutable')
+      expect(await response.text()).toBe('original-bytes')
+    })
+
+    it('sends no caching contract for unversioned URLs', async () => {
+      const response = await createPbimgHandler(deps)(request(IMAGE_URL))
+      expect(response.headers.get('cache-control')).toBeNull()
+    })
+
     it('rejects non-image extensions and missing paths', async () => {
       const handler = createPbimgHandler(deps)
       expect((await handler(request(`pbimg://local/?path=${encodeURIComponent('/docs/evil.exe')}`))).status).toBe(404)

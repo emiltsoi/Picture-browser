@@ -48,7 +48,17 @@ export function createPbimgHandler(deps: ProtocolDeps) {
     }
 
     try {
-      return await deps.fetchOriginalFile(filePath)
+      const upstream = await deps.fetchOriginalFile(filePath)
+      // Versioned URLs (v/sz in the query) are content-addressed, so the
+      // bytes behind them never change — mark them immutable like the
+      // thumbnail/preview tiers. Unversioned callers get no caching contract.
+      const url = new URL(request.url)
+      if (url.searchParams.has('v') && url.searchParams.has('sz')) {
+        const headers = new Headers(upstream.headers)
+        headers.set('cache-control', IMMUTABLE_CACHE)
+        return new Response(upstream.body, { status: upstream.status, headers })
+      }
+      return upstream
     } catch {
       return notFound()
     }

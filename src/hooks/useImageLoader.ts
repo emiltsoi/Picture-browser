@@ -10,7 +10,7 @@ const PRELOAD_RANGE = 2
 // Animated/vector images always use original bytes (previews are static).
 function getPreloadUrl(image: ImageItem): string {
   if (image.isAnimated || image.mimeType === 'image/svg+xml') {
-    return getImageFileUrl(image.path)
+    return getImageFileUrl(image.path, image.modifiedTime, image.size)
   }
   // Must be byte-identical to the display URL: Chromium's memory cache keys on
   // the full URL, so a prefetch marked any differently would never produce a
@@ -38,7 +38,7 @@ export function useImageLoader({
 
   // The pbimg:// protocol streams the file in the main process, so the URL is
   // derived synchronously — no async resolve step or JS-side URL cache.
-  const selectedImageUrl = selectedImage ? getImageFileUrl(selectedImage.path) : ''
+  const selectedImageUrl = selectedImage ? getImageFileUrl(selectedImage.path, selectedImage.modifiedTime, selectedImage.size) : ''
 
   // Keyed on path, not object identity — background dimension fills replace
   // item objects in place, and re-setting isImageLoading for an unchanged src

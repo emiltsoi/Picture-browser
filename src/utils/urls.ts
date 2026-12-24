@@ -3,8 +3,14 @@ import type { ImageItem } from '../types'
 // Custom protocol URLs served by the Electron main process (see
 // electron/main.ts). The path rides in a `?path=` query param because standard
 // URL parsing would resolve `..`/`.` segments out of a pathname.
-export function getImageFileUrl(filePath: string): string {
-  return `pbimg://local/?path=${encodeURIComponent(filePath)}`
+// Originals carry the same content identity as thumbnails and previews:
+// without it, replacing a file on disk left the viewer showing stale bytes
+// from Chromium's memory cache for the rest of the session, because the
+// URL (the cache key) never changed.
+export function getImageFileUrl(filePath: string, modifiedTime?: number, size?: number): string {
+  const version = modifiedTime ? `&v=${modifiedTime}` : ''
+  const sizeParam = size ? `&sz=${size}` : ''
+  return `pbimg://local/?path=${encodeURIComponent(filePath)}${version}${sizeParam}`
 }
 
 // Thumbnails are canonical-sized server-side (see electron/thumbnail-cache.ts),
