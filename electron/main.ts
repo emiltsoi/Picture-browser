@@ -6,7 +6,7 @@ import type { TagIndex } from './types.js'
 import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './file-types.js'
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg, readThumbnailByIdentity } from './thumbnail-cache.js'
-import { initMetadataCache } from './metadata-cache.js'
+import { flushMetadataCache, hasPendingMetadataFlush, initMetadataCache } from './metadata-cache.js'
 import { cleanupPreviewCache, getPreviewJpeg, hasPreviewByIdentity, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
 import { createPreviewWarmer } from './warming.js'
 import { DEFAULT_WINDOW_STATE, sanitizeWindowState, type WindowState } from './window-state.js'
@@ -288,4 +288,17 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+// The debounced cache flush is unref'd by design, so quit would otherwise
+// discard everything written in the last couple of seconds. Intercept quit
+// exactly once — a failed flush must not trap the user in a quit loop.
+let quitFlushAttempted = false
+app.on('before-quit', (event) => {
+  if (quitFlushAttempted || !hasPendingMetadataFlush()) {
+    return
+  }
+  quitFlushAttempted = true
+  event.preventDefault()
+  void flushMetadataCache().finally(() => app.quit())
 })

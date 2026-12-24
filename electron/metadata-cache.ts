@@ -1,6 +1,7 @@
 import { app } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import { writeFileAtomic } from './fs-utils.js'
 
 // Persistent cache of image dimensions keyed by absolute file path.
 // Dimensions are invariant for an unchanged file, so a validated hit means the
@@ -35,7 +36,11 @@ async function loadFromDisk(): Promise<void> {
     const raw = await fs.readFile(getMetadataCachePath(), 'utf-8')
     const serialized = JSON.parse(raw) as SerializedCache
     for (const [filePath, [size, mtimeMs, width, height]] of Object.entries(serialized)) {
-      entries.set(filePath, { size, mtimeMs, width, height })
+      // Non-destructive merge: entries written by the current session during
+      // the load window are scan-fresh and always win over disk data.
+      if (!entries.has(filePath)) {
+        entries.set(filePath, { size, mtimeMs, width, height })
+      }
     }
   } catch {
     // Missing or corrupt cache — start empty, it rebuilds itself.
@@ -106,6 +111,12 @@ function scheduleFlush(): void {
   flushTimer.unref?.()
 }
 
+// True while in-memory entries exist that no successful flush has persisted —
+// what the quit handler needs to decide whether intercepting quit is needed.
+export function hasPendingMetadataFlush(): boolean {
+  return dirty
+}
+
 export async function flushMetadataCache(): Promise<void> {
   if (!dirty) {
     return
@@ -119,10 +130,14 @@ export async function flushMetadataCache(): Promise<void> {
     const cachePath = getMetadataCachePath()
     await fs.mkdir(path.dirname(cachePath), { recursive: true })
     // Write-then-rename so a crash mid-write can't corrupt the snapshot.
-    const tmpPath = `${cachePath}.tmp`
-    await fs.writeFile(tmpPath, JSON.stringify(serialized))
-    await fs.rename(tmpPath, cachePath)
+    // Unique temp names because the debounced flush and the quit-time flush
+    // can overlap.
+    await writeFileAtomic(cachePath, JSON.stringify(serialized))
   } catch (error) {
+    // Restore the dirty flag or the data is never flushed again: entries that
+    // failed to persist would silently vanish at quit. The next set() or the
+    // quit-time flush retries.
+    dirty = true
     console.error('Failed to flush metadata cache:', error)
   }
 }
