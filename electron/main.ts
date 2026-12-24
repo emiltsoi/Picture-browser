@@ -44,7 +44,7 @@ function readWindowState(): WindowState {
 
 function createWindow() {
   const windowState = readWindowState()
-  mainWindow = new BrowserWindow({
+  const win = new BrowserWindow({
     width: windowState.width,
     height: windowState.height,
     ...(windowState.x !== undefined && windowState.y !== undefined
@@ -61,25 +61,23 @@ function createWindow() {
       sandbox: true,
     },
   })
+  mainWindow = win
 
   if (windowState.isMaximized) {
-    mainWindow.maximize()
+    win.maximize()
   }
 
   // Bounds persist on close: users expect the window back where they left
   // it. getNormalBounds is exactly right here — it reports the restored
   // geometry even when the window is maximized.
-  mainWindow.on('close', () => {
-    if (!mainWindow) {
-      return
-    }
-    const bounds = mainWindow.getNormalBounds()
+  win.on('close', () => {
+    const bounds = win.getNormalBounds()
     const state: WindowState = {
       width: bounds.width,
       height: bounds.height,
       x: bounds.x,
       y: bounds.y,
-      isMaximized: mainWindow.isMaximized(),
+      isMaximized: win.isMaximized(),
     }
     // Synchronous on purpose: window-all-closed quits the app immediately
     // after this handler, and an async write never completes before exit.
@@ -90,16 +88,22 @@ function createWindow() {
     }
   })
 
-  mainWindow.on('closed', () => {
-    mainWindow = null
+  win.on('closed', () => {
+    // Identity check, not unconditional: if a replacement window was created
+    // while this one was still open (the macOS activate flow), nulling the
+    // pointer would drop the reference to the LIVE window — and every menu
+    // action, fullscreen toggle, and file-association send silently dies.
+    if (mainWindow === win) {
+      mainWindow = null
+    }
   })
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL
 
   if (devServerUrl) {
-    void mainWindow.loadURL(devServerUrl)
+    void win.loadURL(devServerUrl)
   } else {
-    void mainWindow.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'))
+    void win.loadFile(path.join(app.getAppPath(), 'dist', 'index.html'))
   }
 }
 
