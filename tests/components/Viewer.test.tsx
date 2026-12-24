@@ -175,6 +175,13 @@ describe('Viewer Component', () => {
     expect(screen.queryByText('Open a local folder or network share to browse images.')).not.toBeInTheDocument()
   })
 
+  it('shows a loading state rather than the cold-start copy while a folder loads', () => {
+    render(<Viewer {...defaultProps} selectedImage={null} emptyState="loading" />)
+
+    expect(screen.getByText('Loading folder…')).toBeInTheDocument()
+    expect(screen.queryByText('Open a local folder or network share to browse images.')).not.toBeInTheDocument()
+  })
+
   it('maintains stable style identity when unrelated state changes', () => {
     const { rerender } = render(<Viewer {...defaultProps} />)
     

@@ -203,7 +203,12 @@ export default function App() {
     if (images.length > 0 && filteredImages.length === 0) {
       return 'filtered-empty' as const
     }
-    if (images.length === 0 && loadedDirectoryPath && !isLoading) {
+    // Loading is its own state: showing the cold-start "open a folder" copy
+    // for the duration of a load is a lie — the user just opened one.
+    if (images.length === 0 && isLoading) {
+      return 'loading' as const
+    }
+    if (images.length === 0 && loadedDirectoryPath) {
       return 'folder-empty' as const
     }
     return 'no-folder' as const

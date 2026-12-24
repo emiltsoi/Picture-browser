@@ -33,7 +33,7 @@ interface ViewerProps {
   tagIndex?: TagIndex | null
   // Why nothing is selected: the copy must not tell the user to open a
   // folder when a folder IS open but the tag filters exclude everything.
-  emptyState?: 'no-folder' | 'folder-empty' | 'filtered-empty'
+  emptyState?: 'no-folder' | 'folder-empty' | 'filtered-empty' | 'loading'
   onClearFilters?: () => void
 }
 
@@ -233,6 +233,11 @@ export default function Viewer({
                 Clear tag filters
               </button>
             ) : null}
+          </>
+        ) : emptyState === 'loading' ? (
+          <>
+            <h1>Picture Browser</h1>
+            <p>Loading folder…</p>
           </>
         ) : emptyState === 'folder-empty' ? (
           <>
