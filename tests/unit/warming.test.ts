@@ -151,4 +151,36 @@ describe('preview warmer', () => {
 
     expect(deps.hasPreviewByIdentity).toHaveBeenCalledTimes(2)
   })
+
+  it('a completed generation updates the memo — re-walks do not re-submit it', async () => {
+    // The existence memo captures a negative BEFORE generation runs; without
+    // the completion update, every re-walk after a navigation re-submits a
+    // generation for exactly the files warming itself produced.
+    const { deps, generated } = makeDeps()
+    const warmer = createPreviewWarmer(deps)
+    warmer.warm([item('/a.jpg')])
+    await flush()
+    expect(generated).toEqual(['/a.jpg'])
+
+    generated.length = 0
+    warmer.warm([item('/a.jpg')])
+    await flush()
+    expect(generated).toEqual([])
+    expect(deps.getPreviewJpeg).toHaveBeenCalledTimes(1)
+  })
+
+  it('a failed generation is NOT memoised — the next re-walk retries', async () => {
+    // Transient decode failures (a network hiccup mid-read) must not
+    // permanently blacklist the file for the rest of the session.
+    const { deps } = makeDeps({
+      getPreviewJpeg: vi.fn(async () => null),
+    })
+    const warmer = createPreviewWarmer(deps)
+    warmer.warm([item('/a.jpg')])
+    await flush()
+    warmer.warm([item('/a.jpg')])
+    await flush()
+
+    expect(deps.getPreviewJpeg).toHaveBeenCalledTimes(2)
+  })
 })

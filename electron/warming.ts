@@ -66,8 +66,12 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
     inFlight++
   }
 
+  function memoKey(item: WarmItem): string {
+    return `${normaliseCachePath(item.path)}|${item.mtime}|${item.size}`
+  }
+
   async function exists(item: WarmItem): Promise<boolean> {
-    const key = `${normaliseCachePath(item.path)}|${item.mtime}|${item.size}`
+    const key = memoKey(item)
     const memoised = memo.get(key)
     if (memoised !== undefined) {
       return memoised
@@ -100,7 +104,19 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
       await acquire()
       deps
         .scheduleDecode(TIER_BACKGROUND, () => deps.getPreviewJpeg(item.path))
-        .then(release, release)
+        .then(
+          (result) => {
+            // A completed generation means the preview now exists — without
+            // this update the memoised negative would re-submit a generation
+            // on every re-walk forever, defeating the memo for exactly the
+            // files warming itself produced.
+            if (result) {
+              memo.set(memoKey(item), true)
+            }
+            release()
+          },
+          release,
+        )
     }
     while (inFlight > 0) {
       await new Promise<void>((resolve) => waiters.push(resolve))

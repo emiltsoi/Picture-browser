@@ -91,19 +91,19 @@ export async function cleanupThumbnailCache(maxAgeDays = 30): Promise<void> {
   try {
     const cacheDir = getThumbnailCacheDir()
     const entries = await fs.readdir(cacheDir)
-  const now = Date.now()
-  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000
+    const now = Date.now()
+    const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000
 
-  // Bounded concurrency: an unbounded Promise.all over tens of thousands of
-  // entries exhausts the libuv threadpool on Windows and surfaces as EMFILE
-  // inside the swallow below.
-  await mapWithConcurrency(entries, 32, async (entry) => {
-    const entryPath = path.join(cacheDir, entry)
-    const stats = await fs.stat(entryPath)
-    if (now - stats.mtimeMs > maxAgeMs) {
-      await fs.unlink(entryPath)
-    }
-  })
+    // Bounded concurrency: an unbounded Promise.all over tens of thousands of
+    // entries exhausts the libuv threadpool on Windows and surfaces as EMFILE
+    // inside the swallow below.
+    await mapWithConcurrency(entries, 32, async (entry) => {
+      const entryPath = path.join(cacheDir, entry)
+      const stats = await fs.stat(entryPath)
+      if (now - stats.mtimeMs > maxAgeMs) {
+        await fs.unlink(entryPath)
+      }
+    })
   } catch {
     // Cache directory may not exist yet; ignore errors
   }

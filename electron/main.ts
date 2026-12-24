@@ -47,10 +47,26 @@ function installWebContentsGuards(win: BrowserWindow) {
   win.webContents.on('will-navigate', (event) => {
     event.preventDefault()
   })
+  // Reloading recovers a one-off crash, but a renderer that crashes
+  // deterministically — a corrupt file it reloads straight back into — would
+  // otherwise loop forever. Cap recovery attempts per minute.
+  let crashCount = 0
+  let crashWindowStart = 0
   win.webContents.on('render-process-gone', (_event, details) => {
     console.error('Renderer process gone:', details.reason)
-    if (details.reason !== 'clean-exit') {
+    if (details.reason === 'clean-exit') {
+      return
+    }
+    const now = Date.now()
+    if (now - crashWindowStart > 60_000) {
+      crashWindowStart = now
+      crashCount = 0
+    }
+    crashCount++
+    if (crashCount <= 3) {
       win.reload()
+    } else {
+      console.error('Renderer crashed repeatedly; leaving the window for manual reload')
     }
   })
 }
