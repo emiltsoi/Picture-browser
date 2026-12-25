@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-25
+
+UI & UX modernization release: layered dark theme spectrum, integrated dark Windows title bar, compact single-row icon toolbar, floating viewer HUD, and richer browsing controls — with all existing keyboard shortcuts preserved.
+
+### Added
+- **Three built-in dark themes**: switch between **Obsidian** (default cool studio dark), **Darkroom** (zero-chroma carbon + warm amber), and **Mid-Gray** (exposure-neutral studio gray), persisted across restarts with theme-synced Windows title bar colors
+- **Integrated dark Windows title bar**: `titleBarStyle: 'hidden'` + `titleBarOverlay` paired with a draggable 32px title bar that auto-hides in fullscreen and picture mode
+- **Resizable & collapsible sidebar**: drag the right-edge handle (`220–480px`, persisted) or collapse the filmstrip from the toolbar without entering picture mode
+- **Quick filename filter**: filter the current folder by filename right from the sidebar header, composing cleanly with tag filters
+- **Floating frosted-glass Viewer HUD**: bottom-right Zoom pill (`-` / live zoom `%` / `+` / `Fit` / transparency checkerboard toggle for PNG/WebP/SVG) and hover-revealed prev/next edge chevrons
+- **True zoom-at-cursor on double-click**: double-clicking toggles between fit and 100% centered on the clicked image coordinate in both normal and picture mode
+- **Clickable tag chips & drag-over overlay**: click any tag in the viewer status bar to toggle filtering directly; dragging files or folders over the window shows a translucent drop overlay; empty states include direct `Open Folder` and `Open Image` actions
+
+### Changed
+- **Compact 48px single-row toolbar (`lucide-react`)**: unified Path Bar with inline Open / Browse / Open Picture / Refresh buttons, compact Sort / Fit / Thumbnail controls, theme switcher, and hotkey tooltips
+- **Modernized filmstrip, status bar & modals**: borderless thumbnail cards with left accent selection rail (replacing the neon glow), custom 6px dark scrollbars, tabular monospace metadata (`--font-mono`), compact 32px viewer status strip, frosted modal backdrop with motion-safe entrance, `<kbd>` keycap grid in `HelpDialog`, segmented pills + custom toggle switches in `SlideshowConfig`, and segmented `AND | OR` pills + search icon/clear + focus ring in `TagFilter`
+
 ## [1.4.7] - 2026-12-25
 
 Performance, resource allocation, and architecture simplification release.

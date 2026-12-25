@@ -1,6 +1,6 @@
 # Picture Browser
 
-![Version](https://img.shields.io/badge/version-1.4.7-blue)
+![Version](https://img.shields.io/badge/version-1.5.0-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 Picture Browser is a fast desktop image viewer built with Electron, React, TypeScript, and Vite. It is designed for quick browsing of large local folders and Windows network shares, with disk-cached previews, background warming, thumbnail navigation, fullscreen viewing, and precise zoom/pan control.
@@ -26,27 +26,29 @@ Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Pic
 **Browsing**
 
 - Browse local folders and Windows network share paths (`\\server\share\photos`) with live folder watching
-- Drag and drop a folder or image anywhere to open it
+- Drag and drop a folder or image anywhere to open it, with a live full-window drop overlay
 - Open a single picture and automatically browse the rest of its folder
-- Thumbnail sidebar with virtualization, auto-scroll to the selection, and live metadata streaming
+- Resizable, collapsible thumbnail sidebar with virtualization, quick filename filtering, auto-scroll to selection, and live metadata streaming
 - Sort by name, file size, resolution, or modified date, ascending/descending
-- Tag filtering with AND/OR matching for folders with a tag index
-- Session persistence: window position, last folder, sort order, thumbnail size, and fit mode all survive restarts
+- Tag filtering with AND/OR matching and clickable tag chips in the viewer status bar
+- Session persistence: window position, theme, sidebar width/collapse state, last folder, sort order, thumbnail size, and fit mode all survive restarts
 
 **Viewing**
 
 - Fullscreen and distraction-free picture mode
-- Fit modes: actual size, fit width, fit height, fit screen, and custom zoom with a zoom readout
-- Ctrl+wheel zoom, double-click zoom toggle, pinch zoom, wheel/Shift+wheel panning while zoomed, unified mouse and touch drag panning with edge clamping
+- Three built-in dark themes (**Obsidian**, **Darkroom**, and **Mid-Gray**) with an integrated dark Windows title bar and custom thin dark scrollbars
+- Fit modes: actual size, fit width, fit height, fit screen, and custom zoom with a floating frosted-glass Zoom HUD and transparency checkerboard toggle for PNG/WebP/SVG
+- Ctrl+wheel zoom, true double-click zoom-at-cursor, pinch zoom, hover-revealed prev/next edge chevrons, wheel/Shift+wheel panning while zoomed, unified mouse and touch drag panning with edge clamping
 - Zooming into detail hot-swaps the preview for the full original without blanking the viewer
 - Slideshow with configurable interval, order (forward/reverse/shuffle), direction-aware transitions (crossfade/slide), an on-screen state indicator, and cursor auto-hide
-- Load errors surface in the viewer instead of failing silently
+- Actionable empty state and inline load error feedback
 
 **Integration**
 
-- Native menu bar (File / Edit / View / Help — press Alt) with About dialog
+- Integrated dark Windows title bar with compact single-row icon toolbar (`lucide-react`)
+- Native menu bar (File / Edit / View / Help) with About dialog
 - Window title shows the current file or folder
-- Keyboard-first navigation with an in-app help overlay (F1 or ?)
+- Keyboard-first navigation with a modernized `<kbd>` keycap help overlay (F1 or ?)
 
 ## Supported formats
 
@@ -107,7 +109,7 @@ This starts the Vite renderer dev server and launches Electron against it.
 
 ```bash
 npm run build      # typecheck + renderer + main-process compile
-npm run test:run   # vitest suite (400+ tests)
+npm run test:run   # vitest suite (430+ tests)
 npm run lint       # eslint
 ```
 
