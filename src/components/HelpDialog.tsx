@@ -41,6 +41,30 @@ const keyboardShortcuts: ShortcutRow[] = [
     keys: <Kbd>P</Kbd>,
   },
   {
+    label: 'Toggle photo info',
+    keys: <Kbd>I</Kbd>,
+  },
+  {
+    label: 'Filter by filename',
+    keys: <Kbd>/</Kbd>,
+  },
+  {
+    label: 'Copy image',
+    keys: (
+      <>
+        <Kbd>Ctrl</Kbd> + <Kbd>C</Kbd>
+      </>
+    ),
+  },
+  {
+    label: 'Rename image',
+    keys: <Kbd>F2</Kbd>,
+  },
+  {
+    label: 'Move to Trash',
+    keys: <Kbd>Del</Kbd>,
+  },
+  {
     label: 'Start / Pause slideshow',
     keys: <Kbd>Space</Kbd>,
   },
@@ -106,6 +130,10 @@ const pointerShortcuts: ShortcutRow[] = [
   {
     label: 'Select picture',
     keys: <Kbd>Click thumbnail</Kbd>,
+  },
+  {
+    label: 'Image actions menu',
+    keys: <Kbd>Right-click</Kbd>,
   },
 ]
 

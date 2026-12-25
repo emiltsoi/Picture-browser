@@ -1,11 +1,13 @@
-import { memo } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import {
   ArrowDownWideNarrow,
   ArrowRight,
   ArrowUpNarrowWide,
   FolderOpen,
   HelpCircle,
+  History,
   Image as ImageIcon,
+  Info,
   Maximize2,
   Minimize2,
   Monitor,
@@ -59,6 +61,18 @@ interface ToolbarProps {
   onThemeChange?: (theme: ThemeName) => void
   isSidebarCollapsed?: boolean
   onToggleSidebar?: () => void
+  isExifOpen?: boolean
+  onToggleExif?: () => void
+  recentFolders?: string[]
+  onOpenRecentFolder?: (dir: string) => void
+}
+
+function getFolderName(dirPath: string): string {
+  const trimmed = dirPath.replace(/[\\/]+$/, '')
+  if (!trimmed) return dirPath
+  const normalized = trimmed.replace(/\\/g, '/')
+  const lastSlash = normalized.lastIndexOf('/')
+  return lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized
 }
 
 const sortOptions: Array<{ value: SortField; label: string }> = [
@@ -122,7 +136,49 @@ function Toolbar({
   onThemeChange,
   isSidebarCollapsed = false,
   onToggleSidebar,
+  isExifOpen = false,
+  onToggleExif,
+  recentFolders,
+  onOpenRecentFolder,
 }: ToolbarProps) {
+  const [isRecentOpen, setIsRecentOpen] = useState(false)
+  const pathBarRef = useRef<HTMLDivElement>(null)
+  const hasRecentFolders = Boolean(recentFolders && recentFolders.length > 0 && onOpenRecentFolder)
+
+  useEffect(() => {
+    if (!isRecentOpen) return
+
+    const handlePointerOutside = (event: MouseEvent | PointerEvent) => {
+      if (pathBarRef.current && !pathBarRef.current.contains(event.target as Node)) {
+        setIsRecentOpen(false)
+      }
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        setIsRecentOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerOutside)
+    document.addEventListener('pointerdown', handlePointerOutside)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('mousedown', handlePointerOutside)
+      document.removeEventListener('pointerdown', handlePointerOutside)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [isRecentOpen])
+
+  useEffect(() => {
+    if (!hasRecentFolders && isRecentOpen) {
+      setIsRecentOpen(false)
+    }
+  }, [hasRecentFolders, isRecentOpen])
+
   if (isHidden) {
     return null
   }
@@ -149,7 +205,7 @@ function Toolbar({
         </button>
       ) : null}
 
-      <div className="toolbar-path-bar">
+      <div ref={pathBarRef} className="toolbar-path-bar">
         <input
           className="path-input"
           value={directoryPath}
@@ -163,6 +219,19 @@ function Toolbar({
           aria-label="Folder path"
         />
         <div className="toolbar-path-actions">
+          {hasRecentFolders ? (
+            <button
+              type="button"
+              className={`toolbar-path-btn${isRecentOpen ? ' toolbar-path-btn-active' : ''}`}
+              onClick={() => setIsRecentOpen((prev) => !prev)}
+              disabled={isLoading}
+              aria-label="Recent folders"
+              title="Recent folders"
+              aria-expanded={isRecentOpen}
+            >
+              <History size={15} strokeWidth={1.75} aria-hidden="true" />
+            </button>
+          ) : null}
           <button
             type="button"
             className="toolbar-path-btn"
@@ -204,6 +273,27 @@ function Toolbar({
             <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
+        {hasRecentFolders && isRecentOpen ? (
+          <div className="recent-folders-popover" role="menu" aria-label="Recent folders">
+            <div className="recent-folders-header">Recent Folders</div>
+            {recentFolders!.map((dir) => (
+              <button
+                key={dir}
+                type="button"
+                className="recent-folder-item"
+                role="menuitem"
+                title={dir}
+                onClick={() => {
+                  setIsRecentOpen(false)
+                  onOpenRecentFolder!(dir)
+                }}
+              >
+                <span className="recent-folder-name">{getFolderName(dir)}</span>
+                <span className="recent-folder-path">{dir}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       <div className="toolbar-separator" aria-hidden="true" />
@@ -324,6 +414,18 @@ function Toolbar({
           >
             <Tags size={16} strokeWidth={1.75} aria-hidden="true" />
             {activeTagCount > 0 ? <span className="toolbar-badge">{activeTagCount}</span> : null}
+          </button>
+        ) : null}
+        {onToggleExif ? (
+          <button
+            type="button"
+            className={`toolbar-button toolbar-button-secondary toolbar-icon-button${isExifOpen ? ' toolbar-button-active' : ''}`}
+            onClick={onToggleExif}
+            aria-label="Photo info"
+            aria-pressed={!!isExifOpen}
+            title="Photo info (I)"
+          >
+            <Info size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         ) : null}
         <button

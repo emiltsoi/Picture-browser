@@ -5,6 +5,7 @@ export type {
   ImageItem,
   TagIndex,
   TagImageEntry,
+  ExifMetadata,
 } from '../electron/types'
 
 export type FitMode = 'actual' | 'fit-width' | 'fit-height' | 'fit-screen' | 'custom'

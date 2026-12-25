@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import { Profiler } from 'react'
+import { createRef, Profiler } from 'react'
 import { render, screen, act, fireEvent } from '@testing-library/react'
 import Sidebar from '../../src/components/Sidebar'
 import type { ImageItem, TagIndex } from '../../src/types'
@@ -338,5 +338,102 @@ describe('Sidebar Component', () => {
     fireEvent.pointerUp(handle, { pointerId: 1, clientX: 900 })
     fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400 })
     expect(onResizeWidth).not.toHaveBeenCalled()
+  })
+
+  it('forwards searchInputRef to the filename filter input', () => {
+    const ref = createRef<HTMLInputElement>()
+    render(
+      <Sidebar
+        {...defaultProps}
+        searchQuery=""
+        onSearchQueryChange={vi.fn()}
+        searchInputRef={ref}
+      />,
+    )
+
+    const input = screen.getByRole('textbox', { name: 'Filter by filename' })
+    expect(ref.current).toBe(input)
+  })
+
+  it('jumps to matching image via sidebar-focused typeahead, stops propagation, and auto-clears', () => {
+    vi.useFakeTimers()
+    const onImageSelect = vi.fn()
+    const onParentKeyDown = vi.fn()
+    const images: ImageItem[] = [
+      { ...mockImages[0], path: '/test/alpha.jpg', name: 'alpha.jpg' },
+      { ...mockImages[1], path: '/test/forest_01.jpg', name: 'forest_01.jpg' },
+      { ...mockImages[1], path: '/test/portrait_02.jpg', name: 'portrait_02.jpg' },
+      { ...mockImages[1], path: '/test/sunset_99.jpg', name: 'sunset_99.jpg' },
+    ]
+
+    render(
+      <div onKeyDown={onParentKeyDown}>
+        <Sidebar {...defaultProps} images={images} onImageSelect={onImageSelect} />
+      </div>,
+    )
+
+    const listbox = screen.getByRole('listbox', { name: 'Thumbnails' })
+
+    // Typing 'f' and 'p' must jump and NOT bubble to global shortcut handlers.
+    fireEvent.keyDown(listbox, { key: 'f' })
+    expect(onImageSelect).toHaveBeenLastCalledWith(1)
+    expect(onParentKeyDown).not.toHaveBeenCalled()
+    expect(screen.getByRole('status')).toHaveTextContent('f')
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    // 'p' jumps to portrait_02.jpg without firing parent handler
+    fireEvent.keyDown(listbox, { key: 'p' })
+    expect(onImageSelect).toHaveBeenLastCalledWith(2)
+    expect(onParentKeyDown).not.toHaveBeenCalled()
+
+    // Multi-char accumulation resets after 1s
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+
+    // Substring fallback when no prefix matches
+    fireEvent.keyDown(listbox, { key: '9' })
+    fireEvent.keyDown(listbox, { key: '9' })
+    expect(screen.getByRole('status')).toHaveTextContent('99')
+    expect(onImageSelect).toHaveBeenLastCalledWith(3)
+
+    // Ctrl+f and Space are ignored by typeahead and still propagate
+    fireEvent.keyDown(listbox, { key: 'f', ctrlKey: true })
+    fireEvent.keyDown(listbox, { key: ' ' })
+    expect(onParentKeyDown).toHaveBeenCalledTimes(2)
+
+    vi.useRealTimers()
+  })
+
+  it('invokes onItemContextMenu with the right-clicked ImageItem and supports optional drag-out', () => {
+    const onItemContextMenu = vi.fn()
+    const onItemDragStart = vi.fn()
+
+    const { rerender } = render(
+      <Sidebar {...defaultProps} onItemContextMenu={onItemContextMenu} />,
+    )
+
+    const secondCard = screen.getByText('image2.jpg').closest('button')!
+    expect(secondCard).toHaveAttribute('draggable', 'false')
+
+    fireEvent.contextMenu(secondCard)
+    expect(onItemContextMenu).toHaveBeenCalledTimes(1)
+    expect(onItemContextMenu.mock.calls[0][0]).toEqual(mockImages[1])
+
+    rerender(
+      <Sidebar
+        {...defaultProps}
+        onItemContextMenu={onItemContextMenu}
+        onItemDragStart={onItemDragStart}
+      />,
+    )
+
+    expect(secondCard).toHaveAttribute('draggable', 'true')
+    fireEvent.dragStart(secondCard)
+    expect(onItemDragStart).toHaveBeenCalledWith(mockImages[1])
   })
 })

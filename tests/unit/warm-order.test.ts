@@ -92,6 +92,19 @@ describe('previewWarmOrder', () => {
     expect(bounded).toEqual(fullTop20)
   })
 
+  it('skips images that already fit within PREVIEW_LONG_EDGE (<= 2560px) and keeps unknown or larger ones', () => {
+    const images = [
+      makeImage(0),
+      makeImage(1, { width: 2560, height: 1440 }),
+      makeImage(2, { width: 1920, height: 2560 }),
+      makeImage(3, { width: 1200, height: 800 }),
+      makeImage(4, { width: 2561, height: 1440 }),
+      makeImage(5, { width: null, height: null, resolution: null }),
+    ]
+    const paths = previewWarmOrder(images, 0).map((img) => img.path)
+    expect(paths).toEqual(['/img/4.jpg', '/img/5.jpg'])
+  })
+
   it('returns empty array when limit is non-positive', () => {
     expect(previewWarmOrder(ten, 2, 0)).toEqual([])
     expect(previewWarmOrder(ten, 2, -5)).toEqual([])

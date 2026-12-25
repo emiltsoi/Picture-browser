@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 
 import type { DirectoryLoadResult, TagIndex } from './types'
+import type { ExifMetadata } from '../electron/types'
+import type { RenameResult, TrashResult } from '../electron/file-ops'
 
 declare global {
   interface Window {
@@ -18,6 +20,15 @@ declare global {
       getVersion: () => Promise<string>
       getPathForFile: (file: File) => string
       readTagIndex: (directoryPath: string) => Promise<TagIndex | null>
+      readExif?: (filePath: string) => Promise<ExifMetadata | null>
+      copyFilePath?: (filePath: string) => Promise<boolean>
+      copyImageToClipboard?: (filePath: string) => Promise<boolean>
+      revealInExplorer?: (filePath: string) => Promise<boolean>
+      renameFile?: (filePath: string, nextName: string) => Promise<RenameResult>
+      trashFile?: (filePath: string) => Promise<TrashResult>
+      startFileDrag?: (filePath: string) => void
+      setRecentFolders?: (folders: string[]) => Promise<void>
+      onOpenRecentFolder?: (callback: (folderPath: string) => void) => () => void
       onFileOpenedFromAssociation: (callback: (filePath: string) => void) => () => void
       onDirectoryChanged: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void

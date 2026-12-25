@@ -65,6 +65,22 @@ describe('getImageDimensions', () => {
 
     await expect(getImageDimensions('/img/broken.jpg')).resolves.toEqual({ width: null, height: null })
   })
+
+  it.each([5, 6, 7, 8])('swaps width and height for EXIF orientation %i', async (orientation) => {
+    mockImageSize.mockImplementationOnce((_p: string, cb: (err: Error | null, res?: { width: number; height: number; orientation: number }) => void) =>
+      cb(null, { width: 400, height: 200, orientation })
+    )
+
+    await expect(getImageDimensions('/img/rotated.jpg')).resolves.toEqual({ width: 200, height: 400 })
+  })
+
+  it.each([1, 2, 3, 4])('keeps width and height unchanged for EXIF orientation %i', async (orientation) => {
+    mockImageSize.mockImplementationOnce((_p: string, cb: (err: Error | null, res?: { width: number; height: number; orientation: number }) => void) =>
+      cb(null, { width: 400, height: 200, orientation })
+    )
+
+    await expect(getImageDimensions('/img/normal.jpg')).resolves.toEqual({ width: 400, height: 200 })
+  })
 })
 
 describe('scanDirectory', () => {

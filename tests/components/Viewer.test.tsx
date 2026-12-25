@@ -752,4 +752,132 @@ describe('Viewer Wave 1C enhancements', () => {
     expect(screen.queryByRole('button', { name: 'sunset' })).not.toBeInTheDocument()
     expect(screen.getByText('sunset')).toBeInTheDocument()
   })
+
+  it('renders positionText in the status bar when provided', () => {
+    const { rerender } = render(<Viewer {...baseProps} />)
+    expect(screen.queryByLabelText('Image position')).not.toBeInTheDocument()
+
+    rerender(<Viewer {...baseProps} positionText="3 / 19" />)
+    expect(screen.getByLabelText('Image position')).toHaveTextContent('3 / 19')
+  })
+
+  it('renders EXIF toggle button and ExifPanel when props are supplied', () => {
+    const onToggleExif = vi.fn()
+    const exifData = {
+      make: 'SONY',
+      model: 'ILCE-7M4',
+      lens: 'FE 50mm F1.4 GM',
+      focalLength: 50,
+      focalLength35mm: 50,
+      aperture: 2,
+      shutterSpeed: 0.004,
+      iso: 200,
+      exposureBias: 0,
+      dateTaken: '2024-06-01T12:00:00Z',
+      colorSpace: 'sRGB',
+      orientation: 1,
+    }
+
+    const { rerender } = render(
+      <Viewer
+        {...baseProps}
+        isExifOpen={false}
+        onToggleExif={onToggleExif}
+        exifData={exifData}
+      />,
+    )
+
+    const toggleBtn = screen.getByRole('button', { name: 'Toggle photo info' })
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.queryByRole('complementary', { name: 'Photo information' })).not.toBeInTheDocument()
+
+    fireEvent.click(toggleBtn)
+    expect(onToggleExif).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <Viewer
+        {...baseProps}
+        isExifOpen={true}
+        onToggleExif={onToggleExif}
+        exifData={exifData}
+      />,
+    )
+    expect(toggleBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(toggleBtn).toHaveClass('viewer-info-btn-active')
+    expect(screen.getByRole('complementary', { name: 'Photo information' })).toBeInTheDocument()
+    expect(screen.getByText('1/250s')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close photo info' }))
+    expect(onToggleExif).toHaveBeenCalledTimes(2)
+
+    // Hidden automatically in Picture Mode
+    rerender(
+      <Viewer
+        {...baseProps}
+        isPictureMode={true}
+        isExifOpen={true}
+        onToggleExif={onToggleExif}
+        exifData={exifData}
+      />,
+    )
+    expect(screen.queryByRole('complementary', { name: 'Photo information' })).not.toBeInTheDocument()
+  })
+
+  it('renders up to 5 recent folders in no-folder empty state and opens on click', () => {
+    const onOpenRecentFolder = vi.fn()
+    const recentFolders = [
+      'C:\\Photos\\Vacation',
+      'C:\\Photos\\Portraits',
+      'C:\\Photos\\Landscapes',
+      'C:\\Photos\\Architecture',
+      'C:\\Photos\\Macro',
+      'C:\\Photos\\Overflow',
+    ]
+
+    render(
+      <Viewer
+        {...baseProps}
+        selectedImage={null}
+        emptyState="no-folder"
+        recentFolders={recentFolders}
+        onOpenRecentFolder={onOpenRecentFolder}
+      />,
+    )
+
+    expect(screen.getByText('Recent Folders')).toBeInTheDocument()
+    expect(screen.getByText('Vacation')).toBeInTheDocument()
+    expect(screen.getByText('Macro')).toBeInTheDocument()
+    expect(screen.queryByText('Overflow')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Vacation/ }))
+    expect(onOpenRecentFolder).toHaveBeenCalledWith('C:\\Photos\\Vacation')
+  })
+
+  it('invokes onStageContextMenu on stage right-click and enables drag-out only when onStartFileDrag is provided', () => {
+    const onStageContextMenu = vi.fn()
+    const onStartFileDrag = vi.fn()
+
+    const { container, rerender } = render(
+      <Viewer {...baseProps} onStageContextMenu={onStageContextMenu} />,
+    )
+
+    const stage = container.querySelector('.viewer-stage')!
+    const img = container.querySelector('img.viewer-image') as HTMLImageElement
+    expect(img).toHaveAttribute('draggable', 'false')
+
+    fireEvent.contextMenu(stage)
+    expect(onStageContextMenu).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <Viewer
+        {...baseProps}
+        onStageContextMenu={onStageContextMenu}
+        onStartFileDrag={onStartFileDrag}
+      />,
+    )
+
+    expect(img).toHaveAttribute('draggable', 'true')
+    fireEvent.dragStart(img)
+    expect(onStartFileDrag).toHaveBeenCalledWith(sampleImage.path)
+  })
 })

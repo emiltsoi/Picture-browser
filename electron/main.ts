@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol } from 'electron'
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, protocol, shell } from 'electron'
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -14,6 +14,8 @@ import { installApplicationMenu } from './menu.js'
 import { createScheduler } from './scheduler.js'
 import { createDirectoryWatcher } from './watcher.js'
 import { createPbimgHandler, createPbthumbHandler, createPbprevHandler } from './protocols.js'
+import { readExifMetadata } from './exif.js'
+import { renameImageFile, trashImageFile } from './file-ops.js'
 
 let mainWindow: BrowserWindow | null = null
 
@@ -327,6 +329,83 @@ if (!gotTheLock) {
         return []
       }
       return loadImageDimensions(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
+    })
+
+    ipcMain.handle('file:read-exif', (_event, filePath: unknown) =>
+      typeof filePath === 'string' && isImageFile(filePath) ? readExifMetadata(filePath) : null,
+    )
+
+    ipcMain.handle('file:copy-path', (_event, filePath: unknown) => {
+      if (typeof filePath === 'string' && filePath) {
+        clipboard.writeText(filePath)
+        return true
+      }
+      return false
+    })
+
+    ipcMain.handle('file:copy-image', (_event, filePath: unknown) => {
+      if (typeof filePath !== 'string' || !isImageFile(filePath)) {
+        return false
+      }
+      const image = nativeImage.createFromPath(filePath)
+      if (image.isEmpty()) {
+        return false
+      }
+      clipboard.writeImage(image)
+      return true
+    })
+
+    ipcMain.handle('file:reveal', (_event, filePath: unknown) => {
+      if (typeof filePath === 'string' && filePath) {
+        shell.showItemInFolder(filePath)
+        return true
+      }
+      return false
+    })
+
+    ipcMain.handle('file:rename', (_event, filePath: unknown, nextName: unknown) => {
+      if (typeof filePath !== 'string' || typeof nextName !== 'string') {
+        return { ok: false as const, message: 'Invalid rename request.' }
+      }
+      return renameImageFile(filePath, nextName)
+    })
+
+    ipcMain.handle('file:trash', (_event, filePath: unknown) => {
+      if (typeof filePath !== 'string') {
+        return { ok: false as const, message: 'Invalid file path.' }
+      }
+      return trashImageFile(filePath, (p) => shell.trashItem(p))
+    })
+
+    // startDrag must run synchronously from the renderer's dragstart handler.
+    ipcMain.on('file:start-drag', (event, filePath: unknown) => {
+      if (typeof filePath !== 'string' || !isImageFile(filePath)) {
+        return
+      }
+      let icon = nativeImage.createEmpty()
+      try {
+        const loaded = nativeImage.createFromPath(filePath)
+        if (!loaded.isEmpty()) {
+          icon = loaded.resize({ width: 96 })
+        }
+      } catch {
+        icon = nativeImage.createEmpty()
+      }
+      try {
+        event.sender.startDrag({ file: filePath, icon })
+      } catch (error) {
+        console.error('Failed to start native file drag:', error)
+      }
+    })
+
+    ipcMain.handle('menu:set-recent-folders', (_event, folders: unknown) => {
+      if (!Array.isArray(folders)) {
+        return
+      }
+      const validFolders = folders
+        .filter((folder): folder is string => typeof folder === 'string' && folder.length > 0)
+        .slice(0, 10)
+      installApplicationMenu(() => mainWindow, validFolders)
     })
 
     const previewWarmer = createPreviewWarmer({ hasPreviewByIdentity, scheduleDecode, getPreviewJpeg })

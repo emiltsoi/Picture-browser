@@ -13,7 +13,7 @@ export { mapWithConcurrency } from './utils.js'
 // The sync imageSize() blocks the main process on disk I/O; the callback API is
 // async and internally queued, so scans don't stall other IPC handlers.
 export const imageSizeAsync = (filePath: string) =>
-  new Promise<{ width?: number; height?: number }>((resolve, reject) => {
+  new Promise<{ width?: number; height?: number; orientation?: number }>((resolve, reject) => {
     imageSize(filePath, (err, result) => {
       if (err || !result) {
         reject(err ?? new Error('Could not read image size'))
@@ -26,6 +26,14 @@ export const imageSizeAsync = (filePath: string) =>
 export async function getImageDimensions(filePath: string) {
   try {
     const dimensions = await imageSizeAsync(filePath)
+    if (typeof dimensions.width === 'number' && typeof dimensions.height === 'number') {
+      const orientation = dimensions.orientation
+      const swapsDimensions = orientation === 5 || orientation === 6 || orientation === 7 || orientation === 8
+      return {
+        width: swapsDimensions ? dimensions.height : dimensions.width,
+        height: swapsDimensions ? dimensions.width : dimensions.height,
+      }
+    }
     return {
       width: typeof dimensions.width === 'number' ? dimensions.width : null,
       height: typeof dimensions.height === 'number' ? dimensions.height : null,

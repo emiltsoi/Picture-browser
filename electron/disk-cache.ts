@@ -9,7 +9,7 @@ const ensuredDirs = new Map<string, Promise<void>>()
 export function getContentCacheKey(filePath: string, mtime: number, size: number): string {
   return crypto
     .createHash('sha256')
-    .update(`${normaliseCachePath(filePath)}|${mtime}|${size}`)
+    .update(`v2|${normaliseCachePath(filePath)}|${mtime}|${size}`)
     .digest('hex')
 }
 

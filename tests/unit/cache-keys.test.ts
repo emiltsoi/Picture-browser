@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import crypto from 'node:crypto'
 import os from 'node:os'
 
 vi.mock('electron', () => ({
@@ -50,5 +51,15 @@ describe('cache key normalisation', () => {
     setCachedDimensions('C:\\Photos\\A.jpg', 2048, 1000, 1920, 1080)
     expect(getCachedDimensions('c:\\photos\\a.jpg', 2048, 1000)).toEqual({ width: 1920, height: 1080 })
     expect(getCachedDimensions('C:\\PHOTOS\\A.JPG', 2048, 1000)).toEqual({ width: 1920, height: 1080 })
+  })
+
+  it('prefixes content cache keys with v2| to invalidate pre-sharp entries', () => {
+    const filePath = '/img/a.jpg'
+    const expected = crypto
+      .createHash('sha256')
+      .update(`v2|${normaliseCachePath(filePath)}|1000|2048`)
+      .digest('hex')
+    expect(getPreviewCacheKey(filePath, 1000, 2048)).toBe(expected)
+    expect(getThumbnailCacheKey(filePath, 1000, 2048)).toBe(expected)
   })
 })

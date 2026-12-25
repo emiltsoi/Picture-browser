@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import { app, nativeImage } from 'electron'
 import path from 'node:path'
+import sharp from 'sharp'
 import {
   getThumbnailCacheDir,
   getThumbnailCacheKey,
@@ -233,6 +235,40 @@ describe('Thumbnail Cache', () => {
       expect(r1).toBe(jpeg)
       expect(r2).toBe(jpeg)
       expect(mockCreateThumbnailFromPath).toHaveBeenCalledTimes(1)
+    })
+
+    it('rotates EXIF orientation 6 via sharp without upscaling and preserves ICC profile', async () => {
+      const { promises: realFs } = await vi.importActual<typeof import('node:fs')>('node:fs')
+      const tempDir = await realFs.mkdtemp(path.join(os.tmpdir(), 'pb-thumb-sharp-'))
+      const filePath = path.join(tempDir, 'orient6-p3.jpg')
+      try {
+        await sharp({
+          create: { width: 400, height: 200, channels: 3, background: { r: 30, g: 180, b: 90 } },
+        })
+          .jpeg()
+          .withMetadata({ orientation: 6, icc: 'p3' })
+          .toFile(filePath)
+
+        const fileStat = await realFs.stat(filePath)
+        mockFs.stat.mockResolvedValue(fileStat as never)
+        mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+        mockFs.mkdir.mockResolvedValue(undefined)
+        mockFs.writeFile.mockResolvedValue(undefined)
+        mockFs.rename.mockResolvedValue(undefined)
+
+        const result = await getThumbnailJpeg(filePath)
+
+        expect(mockCreateThumbnailFromPath).not.toHaveBeenCalled()
+        expect(result.includes(Buffer.from('ICC_PROFILE'))).toBe(true)
+
+        const meta = await sharp(result).metadata()
+        expect(meta.width!).toBeLessThan(meta.height!)
+        expect(meta.width!).toBeLessThanOrEqual(THUMBNAIL_CANONICAL_WIDTH)
+        expect(meta.height!).toBeLessThanOrEqual(THUMBNAIL_CANONICAL_HEIGHT)
+        expect(meta.orientation).toBeUndefined()
+      } finally {
+        await realFs.rm(tempDir, { recursive: true, force: true })
+      }
     })
   })
 

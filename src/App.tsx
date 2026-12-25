@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FolderOpen, Pause, Play } from 'lucide-react'
-import type { ImageItem, SortDirection, SortField, SlideshowConfig } from './types'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { Copy, FolderOpen, Info, Link2, Pause, Pencil, Play, Trash2 } from 'lucide-react'
+import type { ExifMetadata, ImageItem, SortDirection, SortField, SlideshowConfig } from './types'
 import TitleBar from './components/TitleBar'
 import Toolbar from './components/Toolbar'
 import Sidebar from './components/Sidebar'
@@ -9,6 +9,8 @@ import HelpDialog from './components/HelpDialog'
 import Modal from './components/Modal'
 import SlideshowConfigDialog from './components/SlideshowConfig'
 import { TagFilter, type TagFilterMode } from './components/TagFilter'
+import ContextMenu, { type ContextMenuItem } from './components/ContextMenu'
+import RenameDialog from './components/RenameDialog'
 import { useDirectory } from './hooks/useDirectory'
 import { usePersistedState } from './hooks/usePersistedState'
 import { useImageLoader } from './hooks/useImageLoader'
@@ -69,6 +71,12 @@ function normalizeSidebarWidth(raw: unknown): number {
     : 300
 }
 
+function normalizeRecentFolders(raw: unknown): string[] {
+  return Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === 'string' && item.trim().length > 0).slice(0, 10)
+    : []
+}
+
 function isFileDragEvent(event: { dataTransfer?: DataTransfer | null }): boolean {
   const types = event.dataTransfer?.types
   if (!types) {
@@ -81,6 +89,7 @@ export default function App() {
   const api = window.pictureBrowserAPI
   const viewerStageRef = useRef<HTMLDivElement | null>(null)
   const viewerImageRef = useRef<HTMLImageElement | null>(null)
+  const sidebarSearchRef = useRef<HTMLInputElement>(null)
   const renderedWidthRef = useRef<number>(0)
   const lastLoadedPathRef = useRef<string | null>(null)
   const dragEnterCountRef = useRef(0)
@@ -89,6 +98,9 @@ export default function App() {
   const [isPictureMode, setIsPictureMode] = useState(false)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
   const [isDragOver, setIsDragOver] = useState(false)
+  const [isExifOpen, setIsExifOpen] = usePersistedState<boolean>('pictureBrowser.exifOpen', false)
+  const [exifData, setExifData] = useState<ExifMetadata | null>(null)
+  const [isExifLoading, setIsExifLoading] = useState(false)
   const [theme, setTheme] = usePersistedState<ThemeId>(
     'pictureBrowser.theme',
     DEFAULT_THEME,
@@ -103,6 +115,15 @@ export default function App() {
     'pictureBrowser.sidebarCollapsed',
     false,
   )
+  const [recentFolders, setRecentFolders] = usePersistedState<string[]>(
+    'pictureBrowser.recentFolders',
+    [],
+    normalizeRecentFolders,
+  )
+  const [toastMessage, setToastMessage] = useState('')
+  const toastTimerRef = useRef<number>(0)
+  const [renameTarget, setRenameTarget] = useState<ImageItem | null>(null)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; image: ImageItem } | null>(null)
   const [filenameQuery, setFilenameQuery] = useState('')
   const [sortField, setSortField] = usePersistedState<SortField>('pictureBrowser.sortField', 'name')
   const [sortDirection, setSortDirection] = usePersistedState<SortDirection>('pictureBrowser.sortDirection', 'asc')
@@ -150,14 +171,74 @@ export default function App() {
         setFilenameQuery('')
       }
       lastLoadedPathRef.current = loadedPath
+      setRecentFolders((prev) => {
+        if (prev[0] === loadedPath) {
+          return prev
+        }
+        return [loadedPath, ...prev.filter((item) => item !== loadedPath)].slice(0, 10)
+      })
     },
   })
+
+  useEffect(() => {
+    void api?.setRecentFolders?.(recentFolders)
+  }, [api, recentFolders])
+
+  useEffect(() => api?.onOpenRecentFolder?.((folderPath) => {
+    void loadDirectory(folderPath)
+  }), [api, loadDirectory])
+
+  useEffect(() => {
+    return () => window.clearTimeout(toastTimerRef.current)
+  }, [])
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message)
+    window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => setToastMessage(''), 2200)
+  }, [])
 
   useEffect(() => {
     void api?.isFullscreen().then(setIsFullscreen)
   }, [api])
 
   const selectedImage = images[selectedIndex] ?? null
+  const selectedPath = selectedImage?.path ?? null
+
+  useEffect(() => {
+    if (!isExifOpen || !selectedPath) {
+      setIsExifLoading(false)
+      if (!selectedPath) {
+        setExifData(null)
+      }
+      return
+    }
+    const readExif = api?.readExif
+    if (!readExif) {
+      setExifData(null)
+      setIsExifLoading(false)
+      return
+    }
+    let cancelled = false
+    setIsExifLoading(true)
+    setExifData(null)
+    void readExif(selectedPath)
+      .then((result) => {
+        if (!cancelled) {
+          setExifData(result)
+          setIsExifLoading(false)
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setExifData(null)
+          setIsExifLoading(false)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [api, isExifOpen, selectedPath])
 
   const sortedNameOrderRef = useRef<{ paths: string[]; direction: SortDirection } | null>(null)
   const sortedImages = useMemo(() => {
@@ -304,6 +385,10 @@ export default function App() {
     loadedDirectoryPath,
   )
 
+  const positionText = filteredImages.length > 0
+    ? `${displaySelectedIndex + 1} / ${filteredImages.length}`
+    : undefined
+
   const statusText = useMemo(() => {
     if (filteredImages.length === 0) {
       // Distinguish the lies from the truth: filters excluding everything is
@@ -366,10 +451,128 @@ export default function App() {
     void loadDirectory(directoryPathRef.current, selectedImagePathRef.current)
   }, [loadDirectory])
 
+  const handleOpenRecentFolder = useCallback((folderPath: string) => {
+    void loadDirectory(folderPath)
+  }, [loadDirectory])
+
+  const handleCopyImage = useCallback(async (image: ImageItem) => {
+    const ok = await api?.copyImageToClipboard?.(image.path)
+    showToast(ok ? 'Copied image to clipboard' : 'Could not copy image')
+  }, [api, showToast])
+
+  const handleCopyPath = useCallback(async (image: ImageItem) => {
+    const ok = await api?.copyFilePath?.(image.path)
+    if (ok) {
+      showToast('Copied file path')
+    }
+  }, [api, showToast])
+
+  const handleRevealInExplorer = useCallback((image: ImageItem) => {
+    void api?.revealInExplorer?.(image.path)
+  }, [api])
+
+  const handleStartFileDrag = useCallback((filePath: string) => {
+    api?.startFileDrag?.(filePath)
+  }, [api])
+
+  const handleSidebarItemDragStart = useCallback((image: ImageItem) => {
+    api?.startFileDrag?.(image.path)
+  }, [api])
+
+  const handleRenameSubmit = useCallback(async (nextName: string): Promise<string | null> => {
+    if (!renameTarget) return null
+    const result = await api?.renameFile?.(renameTarget.path, nextName)
+    if (!result) return 'Desktop bridge is unavailable.'
+    if (!result.ok) return result.message
+    showToast(`Renamed to ${result.newName}`)
+    if (loadedDirectoryPath) {
+      void loadDirectory(loadedDirectoryPath, result.newPath)
+    }
+    return null
+  }, [api, loadedDirectoryPath, loadDirectory, renameTarget, showToast])
+
+  const handleTrashImage = useCallback(async (image: ImageItem) => {
+    const idx = filteredImages.findIndex((item) => item.path === image.path)
+    const nextPreferredPath = idx >= 0
+      ? (filteredImages[idx + 1]?.path ?? filteredImages[idx - 1]?.path)
+      : undefined
+    const result = await api?.trashFile?.(image.path)
+    if (!result?.ok) {
+      setError(result?.message ?? 'Could not move file to Trash.')
+      return
+    }
+    showToast(`Moved ${image.name} to Trash`)
+    if (loadedDirectoryPath) {
+      void loadDirectory(loadedDirectoryPath, nextPreferredPath)
+    }
+  }, [api, filteredImages, loadedDirectoryPath, loadDirectory, setError, showToast])
+
+  const handleStageContextMenu = useCallback((event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!selectedImage) return
+    event.preventDefault()
+    setContextMenu({ x: event.clientX, y: event.clientY, image: selectedImage })
+  }, [selectedImage])
+
+  const handleSidebarItemContextMenu = useCallback((image: ImageItem, event: ReactMouseEvent<HTMLButtonElement>) => {
+    event.preventDefault()
+    setContextMenu({ x: event.clientX, y: event.clientY, image })
+  }, [])
+
+  const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
+    if (!contextMenu) return []
+    const img = contextMenu.image
+    return [
+      {
+        id: 'copy-image',
+        label: 'Copy Image',
+        shortcut: 'Ctrl+C',
+        icon: <Copy size={14} />,
+        onSelect: () => { void handleCopyImage(img) },
+      },
+      {
+        id: 'copy-path',
+        label: 'Copy File Path',
+        icon: <Link2 size={14} />,
+        onSelect: () => { void handleCopyPath(img) },
+      },
+      {
+        id: 'reveal-in-explorer',
+        label: 'Reveal in Explorer',
+        icon: <FolderOpen size={14} />,
+        onSelect: () => handleRevealInExplorer(img),
+      },
+      { type: 'separator' },
+      {
+        id: 'photo-info',
+        label: 'Photo Info',
+        shortcut: 'I',
+        icon: <Info size={14} />,
+        onSelect: () => setIsExifOpen((current) => !current),
+      },
+      { type: 'separator' },
+      {
+        id: 'rename',
+        label: 'Rename…',
+        shortcut: 'F2',
+        icon: <Pencil size={14} />,
+        onSelect: () => setRenameTarget(img),
+      },
+      {
+        id: 'trash',
+        label: 'Move to Trash',
+        shortcut: 'Del',
+        icon: <Trash2 size={14} />,
+        danger: true,
+        onSelect: () => { void handleTrashImage(img) },
+      },
+    ]
+  }, [contextMenu, handleCopyImage, handleCopyPath, handleRevealInExplorer, handleTrashImage, setIsExifOpen])
+
   const handleShowHelp = useCallback(() => setIsHelpOpen(true), [])
   const handleShowSlideshowConfig = useCallback(() => setIsSlideshowConfigOpen(true), [])
   const handleShowTagFilter = useCallback(() => setIsTagFilterOpen(true), [])
   const handleToggleSidebar = useCallback(() => setIsSidebarCollapsed((prev) => !prev), [setIsSidebarCollapsed])
+  const handleToggleExif = useCallback(() => setIsExifOpen((current) => !current), [setIsExifOpen])
   const handleClearFilters = useCallback(() => {
     setSelectedTags(new Set())
     setFilenameQuery('')
@@ -417,23 +620,60 @@ export default function App() {
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
     keyHandlerRef.current = (event: KeyboardEvent) => {
+      // Modals own the keyboard while open — the focus trap handles their
+      // Escape — so nothing here may fire behind a dialog. (Previously Space
+      // toggled the slideshow and arrows flipped images invisibly behind
+      // open modals, and Escape both closed the dialog AND exited picture
+      // mode in one press.)
+      const anyModalOpen = isHelpOpen || isSlideshowConfigOpen || isTagFilterOpen || renameTarget !== null
+
+      // Handle Ctrl+C / Cmd+C before shouldIgnoreKeyEvent (which filters out
+      // ctrlKey/metaKey). Yield to text inputs and active text selections.
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === 'c'
+      ) {
+        if (!anyModalOpen && selectedImage) {
+          const target = event.target as HTMLElement | null
+          const tagName = target?.tagName ?? ''
+          const isEditable =
+            tagName === 'INPUT' ||
+            tagName === 'TEXTAREA' ||
+            tagName === 'SELECT' ||
+            target?.isContentEditable === true
+          if (!isEditable && !window.getSelection()?.toString()) {
+            event.preventDefault()
+            void handleCopyImage(selectedImage)
+            return
+          }
+        }
+      }
+
       // Text controls, selects, and modified combos own their keys —
       // bare-key bindings only.
       if (shouldIgnoreKeyEvent(event)) {
         return
       }
 
-      // Modals own the keyboard while open — the focus trap handles their
-      // Escape — so nothing here may fire behind a dialog. (Previously Space
-      // toggled the slideshow and arrows flipped images invisibly behind
-      // open modals, and Escape both closed the dialog AND exited picture
-      // mode in one press.)
-      const anyModalOpen = isHelpOpen || isSlideshowConfigOpen || isTagFilterOpen
       if (anyModalOpen) {
         return
       }
 
       switch (event.key) {
+        case 'F2':
+          if (selectedImage) {
+            event.preventDefault()
+            setRenameTarget(selectedImage)
+          }
+          return
+        case 'Delete':
+          if (selectedImage) {
+            event.preventDefault()
+            void handleTrashImage(selectedImage)
+          }
+          return
         case 'ArrowLeft':
         case 'PageUp':
           event.preventDefault()
@@ -508,6 +748,16 @@ export default function App() {
       } else if (key === 'p') {
         event.preventDefault()
         void handleTogglePictureMode()
+      } else if (key === 'i') {
+        event.preventDefault()
+        setIsExifOpen((current) => !current)
+      } else if (event.key === '/') {
+        event.preventDefault()
+        setIsSidebarCollapsed(false)
+        requestAnimationFrame(() => {
+          sidebarSearchRef.current?.focus()
+          sidebarSearchRef.current?.select()
+        })
       }
     }
   })
@@ -716,6 +966,10 @@ export default function App() {
         onThemeChange={setTheme}
         isSidebarCollapsed={isSidebarCollapsed}
         onToggleSidebar={handleToggleSidebar}
+        isExifOpen={isExifOpen}
+        onToggleExif={handleToggleExif}
+        recentFolders={recentFolders}
+        onOpenRecentFolder={handleOpenRecentFolder}
       />
 
       <main className={`content-grid${isPictureMode ? ' content-grid-picture-mode' : ''}${isSidebarCollapsed && !isPictureMode ? ' content-grid-sidebar-collapsed' : ''}`}>
@@ -731,8 +985,11 @@ export default function App() {
           tagIndex={tagIndex}
           searchQuery={filenameQuery}
           onSearchQueryChange={setFilenameQuery}
+          searchInputRef={sidebarSearchRef}
           width={sidebarWidth}
           onResizeWidth={setSidebarWidth}
+          onItemContextMenu={handleSidebarItemContextMenu}
+          onItemDragStart={handleSidebarItemDragStart}
         />
         <section className="viewer-panel">
           <Viewer
@@ -772,6 +1029,15 @@ export default function App() {
             onActualSize={handleActualSize}
             onTagClick={handleTagToggle}
             selectedTags={selectedTags}
+            positionText={positionText}
+            isExifOpen={isExifOpen}
+            onToggleExif={handleToggleExif}
+            exifData={exifData}
+            isExifLoading={isExifLoading}
+            recentFolders={recentFolders}
+            onOpenRecentFolder={handleOpenRecentFolder}
+            onStageContextMenu={handleStageContextMenu}
+            onStartFileDrag={handleStartFileDrag}
           />
         </section>
       </main>
@@ -807,7 +1073,25 @@ export default function App() {
           Slideshow paused
         </div>
       )}
+      {toastMessage ? (
+        <div className="toast-banner" role="status">
+          {toastMessage}
+        </div>
+      ) : null}
 
+      <ContextMenu
+        isOpen={contextMenu !== null}
+        x={contextMenu?.x ?? 0}
+        y={contextMenu?.y ?? 0}
+        items={contextMenuItems}
+        onClose={() => setContextMenu(null)}
+      />
+      <RenameDialog
+        isOpen={renameTarget !== null}
+        currentName={renameTarget?.name ?? ''}
+        onSubmit={handleRenameSubmit}
+        onClose={() => setRenameTarget(null)}
+      />
       <HelpDialog isOpen={isHelpOpen} onClose={() => setIsHelpOpen(false)} />
       {isTagFilterOpen && tagIndex && (
         <Modal title="Tag Filter" onClose={() => setIsTagFilterOpen(false)}>

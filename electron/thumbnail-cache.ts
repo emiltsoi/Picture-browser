@@ -1,6 +1,7 @@
 import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import sharp from 'sharp'
 import { getContentCacheKey, readCachedFile, writeCachedFile } from './disk-cache.js'
 import { mapWithConcurrency, normaliseCachePath } from './utils.js'
 
@@ -38,6 +39,22 @@ async function generateThumbnailJpeg(filePath: string): Promise<Buffer> {
   const cached = await readCachedThumbnail(cacheKey)
   if (cached) {
     return cached
+  }
+
+  try {
+    const jpeg = await sharp(filePath)
+      .rotate()
+      .resize(THUMBNAIL_CANONICAL_WIDTH, THUMBNAIL_CANONICAL_HEIGHT, { fit: 'inside', withoutEnlargement: true })
+      .keepIccProfile()
+      .jpeg({ quality: 80 })
+      .toBuffer()
+    if (jpeg.length > 0) {
+      void writeCachedThumbnail(cacheKey, jpeg)
+      return jpeg
+    }
+  } catch {
+    // Fall back to Chromium's nativeImage decoder for formats libvips cannot
+    // decode (e.g. BMP) or mocked paths in unit tests.
   }
 
   const thumbnail = await nativeImage.createThumbnailFromPath(filePath, {

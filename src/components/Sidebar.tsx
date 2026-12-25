@@ -1,5 +1,5 @@
 import type { ImageItem, TagIndex } from '../types'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { Search, X } from 'lucide-react'
 import { formatFileSize, formatResolution } from '../utils/format'
 import { getTagEntry } from '../utils/tags'
@@ -49,8 +49,11 @@ interface SidebarProps {
   tagIndex?: TagIndex | null
   searchQuery?: string
   onSearchQueryChange?: (query: string) => void
+  searchInputRef?: React.RefObject<HTMLInputElement>
   width?: number
   onResizeWidth?: (width: number) => void
+  onItemContextMenu?: (image: ImageItem, event: ReactMouseEvent<HTMLButtonElement>) => void
+  onItemDragStart?: (image: ImageItem) => void
 }
 
 interface ThumbnailItemProps {
@@ -60,6 +63,8 @@ interface ThumbnailItemProps {
   thumbnailUrl: string
   onSelect: (index: number) => void
   tagIndex?: TagIndex | null
+  onContextMenu?: (image: ImageItem, event: ReactMouseEvent<HTMLButtonElement>) => void
+  onDragStart?: (image: ImageItem) => void
 }
 
 const ThumbnailItem = memo(function ThumbnailItem({
@@ -69,6 +74,8 @@ const ThumbnailItem = memo(function ThumbnailItem({
   thumbnailUrl,
   onSelect,
   tagIndex,
+  onContextMenu,
+  onDragStart,
 }: ThumbnailItemProps) {
   const tagEntry = getTagEntry(tagIndex?.images, image.name)
   const tags = tagEntry?.tags ?? []
@@ -77,6 +84,16 @@ const ThumbnailItem = memo(function ThumbnailItem({
     <button
       className={`thumbnail-card${isSelected ? ' thumbnail-card-selected' : ''}`}
       onClick={() => onSelect(index)}
+      onContextMenu={onContextMenu ? (event) => onContextMenu(image, event) : undefined}
+      draggable={Boolean(onDragStart)}
+      onDragStart={
+        onDragStart
+          ? (event) => {
+              event.preventDefault()
+              onDragStart(image)
+            }
+          : undefined
+      }
       title={image.name}
       role="option"
       aria-selected={isSelected}
@@ -125,12 +142,18 @@ export default function Sidebar({
   tagIndex,
   searchQuery,
   onSearchQueryChange,
+  searchInputRef,
   width,
   onResizeWidth,
+  onItemContextMenu,
+  onItemDragStart,
 }: SidebarProps) {
   const sidebarRef = useRef<HTMLElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const resizeDragRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
+  const typeaheadRef = useRef('')
+  const typeaheadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [typeaheadText, setTypeaheadText] = useState('')
   const rowHeight = thumbnailSize.height + CARD_VERTICAL_EXTRA
   const rowStep = rowHeight + ROW_GAP
   // Skeletons, content hiding, and centering invalidation only apply when
@@ -255,6 +278,52 @@ export default function Sidebar({
     resizeDragRef.current = null
   }, [])
 
+  useEffect(() => {
+    return () => {
+      if (typeaheadTimerRef.current !== null) {
+        clearTimeout(typeaheadTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleListKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      if (
+        event.ctrlKey ||
+        event.altKey ||
+        event.metaKey ||
+        event.key.length !== 1 ||
+        event.key === ' '
+      ) {
+        return
+      }
+      event.stopPropagation()
+
+      const nextQuery = `${typeaheadRef.current}${event.key}`
+      typeaheadRef.current = nextQuery
+      setTypeaheadText(nextQuery)
+
+      if (typeaheadTimerRef.current !== null) {
+        clearTimeout(typeaheadTimerRef.current)
+      }
+      typeaheadTimerRef.current = setTimeout(() => {
+        typeaheadRef.current = ''
+        setTypeaheadText('')
+        typeaheadTimerRef.current = null
+      }, 1000)
+
+      const normalized = nextQuery.toLowerCase()
+      let matchIndex = images.findIndex((image) => image.name.toLowerCase().startsWith(normalized))
+      if (matchIndex === -1) {
+        matchIndex = images.findIndex((image) => image.name.toLowerCase().includes(normalized))
+      }
+      if (matchIndex !== -1) {
+        onImageSelect(matchIndex)
+      }
+    },
+    [images, onImageSelect],
+  )
+
   if (isHidden) {
     return null
   }
@@ -279,12 +348,18 @@ export default function Sidebar({
       <div className="sidebar-header">
         <div className="sidebar-header-top">
           <span className="sidebar-status" aria-live="polite">{statusText}</span>
+          {typeaheadText ? (
+            <span className="sidebar-typeahead-pill" role="status" aria-live="polite">
+              {typeaheadText}
+            </span>
+          ) : null}
           {isLoading ? <span className="sidebar-loading">Loading...</span> : null}
         </div>
         {onSearchQueryChange ? (
           <div className="sidebar-search-wrap">
             <Search size={13} strokeWidth={1.75} className="sidebar-search-icon" aria-hidden="true" />
             <input
+              ref={searchInputRef}
               type="text"
               className="sidebar-search-input"
               placeholder="Filter by filename…"
@@ -335,6 +410,7 @@ export default function Sidebar({
           } as React.CSSProperties}
           role="listbox"
           aria-label="Thumbnails"
+          onKeyDown={handleListKeyDown}
         >
           {topSpacerHeight > 0 ? <div style={{ height: topSpacerHeight, flexShrink: 0 }} /> : null}
           {visibleImages.map((image, index) => (
@@ -346,6 +422,8 @@ export default function Sidebar({
               thumbnailUrl={getThumbnailUrl(image)}
               onSelect={onImageSelect}
               tagIndex={tagIndex}
+              onContextMenu={onItemContextMenu}
+              onDragStart={onItemDragStart}
             />
           ))}
           {bottomSpacerHeight > 0 ? <div style={{ height: bottomSpacerHeight, flexShrink: 0 }} /> : null}

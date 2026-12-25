@@ -93,7 +93,7 @@ describe('metadata cache', () => {
       const cachePath = getMetadataCachePath()
       expect(mockFs.mkdir).toHaveBeenCalledWith(path.dirname(cachePath), { recursive: true })
       const tmpPath = mockFs.writeFile.mock.calls[0][0] as string
-      expect(tmpPath).toMatch(/metadata-cache\.json\.tmp-[0-9a-f]{12}$/)
+      expect(tmpPath).toMatch(/metadata-cache-v2\.json\.tmp-[0-9a-f]{12}$/)
       expect(mockFs.rename).toHaveBeenCalledWith(tmpPath, cachePath)
 
       const written = JSON.parse(mockFs.writeFile.mock.calls[0][1] as string)

@@ -29,7 +29,7 @@ let flushTimer: ReturnType<typeof setTimeout> | null = null
 let dirty = false
 
 export function getMetadataCachePath(): string {
-  return path.join(app.getPath('userData'), 'metadata-cache.json')
+  return path.join(app.getPath('userData'), 'metadata-cache-v2.json')
 }
 
 async function loadFromDisk(): Promise<void> {

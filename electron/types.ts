@@ -37,3 +37,18 @@ export type TagImageEntry = {
   ext: string
   sizeKb: number
 }
+
+export type ExifMetadata = {
+  make: string | null
+  model: string | null
+  lens: string | null
+  focalLength: number | null
+  focalLength35mm: number | null
+  aperture: number | null
+  shutterSpeed: number | null // exposure time in seconds (e.g. 0.002 for 1/500s)
+  iso: number | null
+  exposureBias: number | null
+  dateTaken: string | null // ISO string if valid Date
+  colorSpace: string | null
+  orientation: number | null
+}

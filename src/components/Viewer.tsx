@@ -8,6 +8,7 @@ import {
   FolderOpen,
   Grid2x2,
   ImageOff,
+  Info,
   Loader2,
   Maximize,
   Minus,
@@ -17,6 +18,7 @@ import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
 import { getDisplayUrl, isPreviewToOriginalUpgrade } from '../utils/display'
 import { getTagEntry } from '../utils/tags'
+import ExifPanel, { type ExifData } from './ExifPanel'
 import SlideshowTransition from './SlideshowTransition'
 
 interface ViewerProps {
@@ -58,6 +60,23 @@ interface ViewerProps {
   onActualSize?: () => void
   onTagClick?: (tag: string) => void
   selectedTags?: Set<string>
+  positionText?: string
+  isExifOpen?: boolean
+  onToggleExif?: () => void
+  exifData?: ExifData | null
+  isExifLoading?: boolean
+  recentFolders?: string[]
+  onOpenRecentFolder?: (dir: string) => void
+  onStageContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void
+  onStartFileDrag?: (filePath: string) => void
+}
+
+function getFolderName(dirPath: string): string {
+  const trimmed = dirPath.replace(/[\\/]+$/, '')
+  if (!trimmed) return dirPath
+  const normalized = trimmed.replace(/\\/g, '/')
+  const lastSlash = normalized.lastIndexOf('/')
+  return lastSlash >= 0 ? normalized.slice(lastSlash + 1) : normalized
 }
 
 function getViewerClassName(fitMode: FitMode) {
@@ -133,6 +152,15 @@ export default function Viewer({
   onActualSize,
   onTagClick,
   selectedTags,
+  positionText,
+  isExifOpen,
+  onToggleExif,
+  exifData,
+  isExifLoading,
+  recentFolders,
+  onOpenRecentFolder,
+  onStageContextMenu,
+  onStartFileDrag,
 }: ViewerProps) {
   // Track the stage size via ResizeObserver so render-time style computation
   // never has to read layout off a DOM ref mid-render.
@@ -393,6 +421,25 @@ export default function Viewer({
                   ) : null}
                 </div>
               ) : null}
+              {recentFolders && recentFolders.length > 0 && onOpenRecentFolder ? (
+                <div className="empty-recent-section">
+                  <h2 className="empty-recent-title">Recent Folders</h2>
+                  <div className="empty-recent-list">
+                    {recentFolders.slice(0, 5).map((dir) => (
+                      <button
+                        key={dir}
+                        type="button"
+                        className="recent-folder-item"
+                        onClick={() => onOpenRecentFolder(dir)}
+                        title={dir}
+                      >
+                        <span className="recent-folder-name">{getFolderName(dir)}</span>
+                        <span className="recent-folder-path">{dir}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
               <p className="empty-state-hint">Or drag and drop a folder here</p>
             </>
           )}
@@ -420,6 +467,7 @@ export default function Viewer({
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerCancel}
+        onContextMenu={onStageContextMenu}
         role="region"
         aria-label="Image viewer"
         aria-live="polite"
@@ -459,11 +507,16 @@ export default function Viewer({
               style={pictureModeImageStyle}
               src={stableUrl}
               alt={selectedImage.name}
-              draggable={false}
+              draggable={Boolean(onStartFileDrag)}
               decoding="async"
               onLoad={onImageLoad}
               onError={onImageError}
-              onDragStart={(event) => event.preventDefault()}
+              onDragStart={(event) => {
+                event.preventDefault()
+                if (onStartFileDrag) {
+                  onStartFileDrag(selectedImage.path)
+                }
+              }}
             />
           )}
           {isImageLoading ? (
@@ -573,8 +626,18 @@ export default function Viewer({
             <Grid2x2 size={14} strokeWidth={1.75} />
           </button>
         </div>
+        <ExifPanel
+          image={selectedImage}
+          exif={exifData ?? null}
+          isLoading={isExifLoading}
+          isOpen={!!isExifOpen && !isPictureMode}
+          onClose={onToggleExif ?? (() => {})}
+        />
       </div>
       <div className={`viewer-info-bar${isPictureMode ? ' viewer-info-bar-hidden' : ''}`}>
+        {positionText ? (
+          <span className="viewer-info-pos" aria-label="Image position">{positionText}</span>
+        ) : null}
         <div className="viewer-info-name" title={selectedImage.name}>
           <strong>{selectedImage.name}</strong>
         </div>
@@ -607,6 +670,18 @@ export default function Viewer({
               )
             ))}
           </div>
+        ) : null}
+        {onToggleExif ? (
+          <button
+            type="button"
+            className={`viewer-info-btn${isExifOpen ? ' viewer-info-btn-active' : ''}`}
+            aria-label="Toggle photo info"
+            aria-pressed={!!isExifOpen}
+            title="Photo info (I)"
+            onClick={onToggleExif}
+          >
+            <Info size={14} strokeWidth={1.75} aria-hidden="true" />
+          </button>
         ) : null}
       </div>
     </>

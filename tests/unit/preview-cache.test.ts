@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import { app, nativeImage } from 'electron'
 import path from 'node:path'
+import sharp from 'sharp'
 import {
   PREVIEW_LONG_EDGE,
   cleanupPreviewCache,
@@ -239,6 +241,50 @@ describe('preview cache', () => {
       mockFs.writeFile.mockResolvedValue(undefined)
 
       await expect(getPreviewJpeg('/img/a.jpg')).resolves.toBe(jpeg)
+    })
+
+    it('rotates EXIF orientation 6 via sharp without upscaling and preserves ICC profile', async () => {
+      const { promises: realFs } = await vi.importActual<typeof import('node:fs')>('node:fs')
+      const tempDir = await realFs.mkdtemp(path.join(os.tmpdir(), 'pb-preview-sharp-'))
+      const filePath = path.join(tempDir, 'orient6-p3.jpg')
+      try {
+        await sharp({
+          create: { width: 400, height: 200, channels: 3, background: { r: 200, g: 50, b: 50 } },
+        })
+          .jpeg()
+          .withMetadata({ orientation: 6, icc: 'p3' })
+          .toFile(filePath)
+
+        const fileStat = await realFs.stat(filePath)
+        mockFs.stat.mockResolvedValue(fileStat as never)
+        mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+        mockFs.mkdir.mockResolvedValue(undefined)
+        mockFs.writeFile.mockResolvedValue(undefined)
+        mockFs.rename.mockResolvedValue(undefined)
+
+        const result = await getPreviewJpeg(filePath)
+
+        expect(result).not.toBeNull()
+        expect(mockCreateThumbnailFromPath).not.toHaveBeenCalled()
+        expect(result!.includes(Buffer.from('ICC_PROFILE'))).toBe(true)
+
+        const meta = await sharp(result!).metadata()
+        expect(meta.width).toBe(200)
+        expect(meta.height).toBe(400)
+        expect(meta.width!).toBeLessThan(meta.height!)
+        expect(meta.orientation).toBeUndefined()
+
+        // Jointly derived thumbnail should also be portrait and ICC-tagged.
+        await vi.waitFor(() => expect(mockFs.writeFile).toHaveBeenCalledTimes(2))
+        const thumbWrite = mockFs.writeFile.mock.calls.find((call) => String(call[0]).includes('thumbs'))
+        expect(thumbWrite).toBeDefined()
+        const thumbBuf = thumbWrite![1] as Buffer
+        const thumbMeta = await sharp(thumbBuf).metadata()
+        expect(thumbMeta.width!).toBeLessThan(thumbMeta.height!)
+        expect(thumbBuf.includes(Buffer.from('ICC_PROFILE'))).toBe(true)
+      } finally {
+        await realFs.rm(tempDir, { recursive: true, force: true })
+      }
     })
   })
 

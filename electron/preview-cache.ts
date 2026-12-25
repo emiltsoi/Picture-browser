@@ -1,6 +1,7 @@
 import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
+import sharp from 'sharp'
 import { getContentCacheKey, readCachedFile, writeCachedFile } from './disk-cache.js'
 import { mapWithConcurrency, normaliseCachePath } from './utils.js'
 import {
@@ -151,6 +152,37 @@ async function generatePreviewJpeg(filePath: string): Promise<Buffer | null> {
   const cached = await readCachedPreview(cacheKey)
   if (cached) {
     return cached
+  }
+
+  try {
+    const jpeg = await sharp(filePath)
+      .rotate()
+      .resize(PREVIEW_LONG_EDGE, PREVIEW_LONG_EDGE, { fit: 'inside', withoutEnlargement: true })
+      .keepIccProfile()
+      .jpeg({ quality: PREVIEW_JPEG_QUALITY, mozjpeg: false })
+      .toBuffer()
+    if (jpeg.length > 0) {
+      void writeCachedPreview(cacheKey, jpeg)
+      // Joint generation: derive the filmstrip thumbnail from the already
+      // EXIF-rotated, ICC-tagged preview buffer so the original is read once.
+      // Best-effort: a thumbnail failure must not sink the preview.
+      try {
+        const thumbBuf = await sharp(jpeg)
+          .resize(THUMBNAIL_CANONICAL_WIDTH, THUMBNAIL_CANONICAL_HEIGHT, { fit: 'inside', withoutEnlargement: true })
+          .keepIccProfile()
+          .jpeg({ quality: 80 })
+          .toBuffer()
+        if (thumbBuf.length > 0) {
+          void writeCachedThumbnail(cacheKey, thumbBuf)
+        }
+      } catch {
+        // Thumbnail derivation is opportunistic — the preview is what matters.
+      }
+      return jpeg
+    }
+  } catch {
+    // Fall back to Chromium's nativeImage decoder for formats libvips cannot
+    // decode (e.g. BMP) or mocked paths in unit tests.
   }
 
   try {

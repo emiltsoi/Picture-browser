@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { app, dialog, Menu, type BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 
 // Native application menu. Most items forward to the renderer as actions
@@ -22,13 +23,34 @@ function send(win: BrowserWindow, action: MenuAction) {
   win.webContents.send('menu:action', action)
 }
 
-export function installApplicationMenu(getWindow: () => BrowserWindow | null) {
+function formatRecentFolderLabel(folderPath: string): string {
+  const base = path.basename(folderPath)
+  if (!base || base === folderPath) {
+    return folderPath
+  }
+  return `${base} — ${folderPath}`
+}
+
+export function installApplicationMenu(getWindow: () => BrowserWindow | null, recentFolders: string[] = []) {
   const forward = (action: MenuAction) => () => {
     const win = getWindow()
     if (win) {
       send(win, action)
     }
   }
+
+  const recentSubmenu: MenuItemConstructorOptions[] =
+    recentFolders.length === 0
+      ? [{ label: 'No Recent Folders', enabled: false }]
+      : recentFolders.slice(0, 10).map((folderPath) => ({
+          label: formatRecentFolderLabel(folderPath),
+          click: () => {
+            const win = getWindow()
+            if (win) {
+              win.webContents.send('menu:open-recent-folder', folderPath)
+            }
+          },
+        }))
 
   const template: MenuItemConstructorOptions[] = [
     {
@@ -47,6 +69,7 @@ export function installApplicationMenu(getWindow: () => BrowserWindow | null) {
       submenu: [
         { label: 'Open Folder…', click: forward('open-folder') },
         { label: 'Open Image…', click: forward('open-file') },
+        { label: 'Open Recent', submenu: recentSubmenu },
         { type: 'separator' },
         { label: 'Exit', role: 'quit' },
       ],

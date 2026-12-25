@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { DirectoryLoadResult, TagIndex } from './types.js'
+import type { DirectoryLoadResult, ExifMetadata, TagIndex } from './types.js'
+import type { RenameResult, TrashResult } from './file-ops.js'
 
 const api = {
   pickDirectory: (defaultPath?: string) => ipcRenderer.invoke('directory:pick', defaultPath) as Promise<string | null>,
@@ -20,6 +21,23 @@ const api = {
   getVersion: () => ipcRenderer.invoke('app:get-version') as Promise<string>,
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
   readTagIndex: (directoryPath: string) => ipcRenderer.invoke('tags:read-index', directoryPath) as Promise<TagIndex | null>,
+  readExif: (filePath: string) => ipcRenderer.invoke('file:read-exif', filePath) as Promise<ExifMetadata | null>,
+  copyFilePath: (filePath: string) => ipcRenderer.invoke('file:copy-path', filePath) as Promise<boolean>,
+  copyImageToClipboard: (filePath: string) => ipcRenderer.invoke('file:copy-image', filePath) as Promise<boolean>,
+  revealInExplorer: (filePath: string) => ipcRenderer.invoke('file:reveal', filePath) as Promise<boolean>,
+  renameFile: (filePath: string, nextName: string) =>
+    ipcRenderer.invoke('file:rename', filePath, nextName) as Promise<RenameResult>,
+  trashFile: (filePath: string) => ipcRenderer.invoke('file:trash', filePath) as Promise<TrashResult>,
+  startFileDrag: (filePath: string) => {
+    ipcRenderer.send('file:start-drag', filePath)
+  },
+  setRecentFolders: (folders: string[]) =>
+    ipcRenderer.invoke('menu:set-recent-folders', folders) as Promise<void>,
+  onOpenRecentFolder: (callback: (folderPath: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, folderPath: string) => callback(folderPath)
+    ipcRenderer.on('menu:open-recent-folder', listener)
+    return () => ipcRenderer.removeListener('menu:open-recent-folder', listener)
+  },
   onFileOpenedFromAssociation: (callback: (filePath: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, filePath: string) => callback(filePath)
     ipcRenderer.on('file:opened-from-association', listener)
