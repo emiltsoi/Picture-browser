@@ -36,7 +36,6 @@ describe('Viewer Component', () => {
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
     navigationDirection: 1 as 1 | -1,
-    onMouseDown: vi.fn(),
     onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
@@ -238,7 +237,6 @@ describe('zoom hot-swap', () => {
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
     navigationDirection: 1 as 1 | -1,
-    onMouseDown: vi.fn(),
     onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),
@@ -298,9 +296,169 @@ describe('zoom hot-swap', () => {
     // Navigating to another image must not wait for the stale preload.
     const nextImage = { ...largeImage, path: '/test/next.jpg', name: 'next.jpg' }
     rerender(<Viewer {...baseProps} selectedImage={nextImage} fitMode="fit-screen" />)
+    expect(created[0].onload).toBeNull()
+    expect(created[0].onerror).toBeNull()
+    expect(created[0].src).toBe('')
     expect(img.src).toContain('pbprev:')
     expect(img.src).toContain(encodeURIComponent('/test/next.jpg'))
     vi.unstubAllGlobals()
+  })
+
+  it('clears the preloader src and handlers on unmount mid-upgrade', () => {
+    const created = mockImageConstructor()
+    const { rerender, unmount } = render(<Viewer {...baseProps} fitMode="fit-screen" />)
+
+    rerender(<Viewer {...baseProps} fitMode="actual" />)
+    expect(created).toHaveLength(1)
+    expect(created[0].src).toContain('pbimg:')
+
+    unmount()
+    expect(created[0].onload).toBeNull()
+    expect(created[0].onerror).toBeNull()
+    expect(created[0].src).toBe('')
+    vi.unstubAllGlobals()
+  })
+
+  it('keeps the Phase A pbprev URL when Phase B metadata hydrates v=0&sz=0, but swaps on real updates', () => {
+    const phaseAImage = { ...largeImage, modifiedTime: 0, size: 0 }
+    const { container, rerender } = render(<Viewer {...baseProps} selectedImage={phaseAImage} />)
+    const img = container.querySelector('img.viewer-image') as HTMLImageElement
+    const phaseASrc = img.src
+    expect(phaseASrc).toContain('pbprev:')
+    expect(phaseASrc).toContain('v=0&sz=0')
+
+    // Phase B arrives with real mtime/size for the exact same path — do not churn src.
+    const phaseBImage = { ...largeImage, modifiedTime: 1234, size: 5678 }
+    rerender(<Viewer {...baseProps} selectedImage={phaseBImage} />)
+    expect(img.src).toBe(phaseASrc)
+
+    // A subsequent modification on disk for that SAME path MUST update src.
+    const editedSamePath = { ...largeImage, modifiedTime: 9999, size: 8888 }
+    rerender(<Viewer {...baseProps} selectedImage={editedSamePath} />)
+    expect(img.src).toContain('v=9999&sz=8888')
+
+    // Genuine modification from a non-zero version to a newer version MUST update src.
+    const realV1Image = { ...largeImage, path: '/test/real.jpg', name: 'real.jpg', modifiedTime: 1234, size: 5678 }
+    rerender(<Viewer {...baseProps} selectedImage={realV1Image} />)
+    expect(img.src).toContain('v=1234&sz=5678')
+
+    const realV2Image = { ...realV1Image, modifiedTime: 5678, size: 9999 }
+    rerender(<Viewer {...baseProps} selectedImage={realV2Image} />)
+    expect(img.src).toContain('v=5678&sz=9999')
+  })
+})
+
+describe('SlideshowTransition integration', () => {
+  const imageA = {
+    path: '/test/a.jpg',
+    name: 'a.jpg',
+    size: 1024000,
+    modifiedTime: 1000,
+    width: 6000,
+    height: 4000,
+    resolution: 24000000,
+    mimeType: 'image/jpeg',
+    isAnimated: false,
+  }
+  const imageB = {
+    ...imageA,
+    path: '/test/b.jpg',
+    name: 'b.jpg',
+    modifiedTime: 2000,
+  }
+
+  const baseProps = {
+    selectedImage: imageA,
+    fitMode: 'fit-screen' as FitMode,
+    customZoomPercent: 100,
+    isPictureMode: false,
+    picturePan: { x: 0, y: 0 },
+    naturalImageSize: { width: 1920, height: 1080 },
+    isImageLoading: false,
+    imageLoadError: false,
+    isSlideshowPlaying: true,
+    slideshowTransition: 'crossfade' as SlideshowTransition,
+    slideshowTransitionMs: 400,
+    navigationDirection: 1 as 1 | -1,
+    onDoubleClick: vi.fn(),
+    onPointerDown: vi.fn(),
+    onPointerMove: vi.fn(),
+    onPointerUp: vi.fn(),
+    onPointerCancel: vi.fn(),
+    onImageLoad: vi.fn(),
+    onImageError: vi.fn(),
+    viewerStageRef: { current: document.createElement('div') },
+    viewerImageRef: { current: null },
+    tagIndex: null,
+  }
+
+  it('animates outgoing and incoming images, then cleans up after transitionMs', () => {
+    vi.useFakeTimers()
+    const rafCallbacks: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb)
+      return rafCallbacks.length
+    })
+    const cancelRaf = vi.fn()
+    vi.stubGlobal('cancelAnimationFrame', cancelRaf)
+
+    const { container, rerender } = render(<Viewer {...baseProps} />)
+    expect(container.querySelectorAll('img.viewer-image')).toHaveLength(1)
+
+    rerender(<Viewer {...baseProps} selectedImage={imageB} naturalImageSize={{ width: 0, height: 0 }} />)
+    const imgs = container.querySelectorAll('img.viewer-image') as NodeListOf<HTMLImageElement>
+    expect(imgs).toHaveLength(2)
+    expect(imgs[0].src).toContain(encodeURIComponent('/test/b.jpg'))
+    expect(imgs[1].src).toContain(encodeURIComponent('/test/a.jpg'))
+    expect(imgs[1].style.opacity).toBe('1')
+
+    // Run both rAF frames to flip animating -> true.
+    act(() => {
+      rafCallbacks.shift()?.(16)
+    })
+    act(() => {
+      rafCallbacks.shift()?.(32)
+    })
+    expect(imgs[1].style.opacity).toBe('0')
+
+    // Complete transition timer: outgoing image unmounts.
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    const settled = container.querySelectorAll('img.viewer-image') as NodeListOf<HTMLImageElement>
+    expect(settled).toHaveLength(1)
+    expect(settled[0].src).toContain(encodeURIComponent('/test/b.jpg'))
+
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('cancels the pending inner requestAnimationFrame on unmount', () => {
+    vi.useFakeTimers()
+    const rafCallbacks: FrameRequestCallback[] = []
+    let nextId = 10
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb)
+      return nextId++
+    })
+    const cancelRaf = vi.fn()
+    vi.stubGlobal('cancelAnimationFrame', cancelRaf)
+
+    const { rerender, unmount } = render(<Viewer {...baseProps} />)
+    rerender(<Viewer {...baseProps} selectedImage={imageB} />)
+
+    // Outer rAF (id 10) fires and queues inner rAF (id 11).
+    act(() => {
+      rafCallbacks.shift()?.(16)
+    })
+    expect(rafCallbacks).toHaveLength(1)
+
+    unmount()
+    expect(cancelRaf).toHaveBeenCalledWith(10)
+    expect(cancelRaf).toHaveBeenCalledWith(11)
+
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
   })
 })
 
@@ -329,7 +487,6 @@ describe('Viewer mount-before-selection regression', () => {
     slideshowTransition: 'none' as SlideshowTransition,
     slideshowTransitionMs: 400,
     navigationDirection: 1 as 1 | -1,
-    onMouseDown: vi.fn(),
     onDoubleClick: vi.fn(),
     onPointerDown: vi.fn(),
     onPointerMove: vi.fn(),

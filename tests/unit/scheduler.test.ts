@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { createScheduler, TIER_INTERACTIVE, TIER_VISIBLE } from '../../electron/scheduler.js'
+import { createScheduler, TIER_BACKGROUND, TIER_INTERACTIVE, TIER_VISIBLE } from '../../electron/scheduler.js'
 
 describe('decode scheduler', () => {
   it('runs tasks and resolves results', async () => {
@@ -127,5 +127,47 @@ describe('decode scheduler', () => {
     }
 
     await expect(schedule(TIER_VISIBLE, async () => 'still scheduling')).resolves.toBe('still scheduling')
+  })
+
+  it('runs visible work before background work and routes unknown tiers > 1 to background', async () => {
+    const schedule = createScheduler(1)
+    const order: string[] = []
+
+    const blocker = schedule(TIER_BACKGROUND, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 15))
+      order.push('blocker')
+    })
+    const bg = schedule(TIER_BACKGROUND, async () => {
+      order.push('bg')
+    })
+    const unknown = schedule(99, async () => {
+      order.push('unknown')
+    })
+    const visible = schedule(TIER_VISIBLE, async () => {
+      order.push('visible')
+    })
+
+    await Promise.all([blocker, bg, unknown, visible])
+
+    expect(order).toEqual(['blocker', 'visible', 'bg', 'unknown'])
+  })
+
+  it('preserves FIFO order across queue compaction (>64 dequeues)', async () => {
+    const schedule = createScheduler(1)
+    const order: number[] = []
+    let releaseBlocker = () => {}
+    const blocker = schedule(TIER_VISIBLE, () => new Promise<void>((resolve) => {
+      releaseBlocker = resolve
+    }))
+
+    const tasks = Array.from({ length: 150 }, (_, i) =>
+      schedule(TIER_VISIBLE, async () => {
+        order.push(i)
+      }),
+    )
+    releaseBlocker()
+    await Promise.all([blocker, ...tasks])
+
+    expect(order).toEqual(Array.from({ length: 150 }, (_, i) => i))
   })
 })

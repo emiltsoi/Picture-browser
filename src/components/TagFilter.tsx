@@ -14,9 +14,10 @@ export interface TagFilterProps {
 export function TagFilter({ curatedTags, selectedTags, mode, onTagToggle, onModeChange, onClear }: TagFilterProps) {
   const [searchQuery, setSearchQuery] = useState('')
 
-  const filteredTags = curatedTags.filter((tag) =>
-    tag.toLowerCase().includes(searchQuery.toLowerCase())
-  )
+  const normalizedQuery = searchQuery.trim().toLowerCase()
+  const filteredTags = normalizedQuery
+    ? curatedTags.filter((tag) => tag.toLowerCase().includes(normalizedQuery))
+    : curatedTags
 
   const selectedCount = selectedTags.size
 

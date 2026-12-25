@@ -7,7 +7,7 @@ import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './fil
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
 import { cleanupThumbnailCache, getThumbnailJpeg, readThumbnailByIdentity } from './thumbnail-cache.js'
 import { flushMetadataCache, hasPendingMetadataFlush, initMetadataCache } from './metadata-cache.js'
-import { cleanupPreviewCache, getPreviewJpeg, hasPreviewByIdentity, readPreviewByIdentity, readValidPreview } from './preview-cache.js'
+import { cleanupPreviewCache, getPreviewJpeg, hasPreviewByIdentity, readPreviewByIdentity } from './preview-cache.js'
 import { createPreviewWarmer } from './warming.js'
 import { DEFAULT_WINDOW_STATE, sanitizeWindowState, type WindowState } from './window-state.js'
 import { installApplicationMenu } from './menu.js'
@@ -165,6 +165,7 @@ let pendingOpenFilePath: string | null = null
 // are parked here and handed over by the first get-initial-path call, instead
 // of being dropped on the floor.
 let pendingAssociationPath: string | null = null
+let initialPathConsumed = false
 
 if (!gotTheLock) {
   app.quit()
@@ -179,204 +180,220 @@ if (!gotTheLock) {
       const filePath = findImageFileInArgs(commandLine)
 
       if (filePath) {
-        pendingAssociationPath = filePath
+        if (!initialPathConsumed) {
+          pendingAssociationPath = filePath
+        }
         mainWindow.webContents.send('file:opened-from-association', filePath)
       }
     }
   })
-}
 
-if (process.platform === 'darwin') {
-  app.on('open-file', (event, filePath) => {
-    event.preventDefault()
-    if (isImageFile(filePath)) {
-      if (app.isReady()) {
-        if (mainWindow) {
-          pendingAssociationPath = filePath
-          mainWindow.webContents.send('file:opened-from-association', filePath)
+  if (process.platform === 'darwin') {
+    app.on('open-file', (event, filePath) => {
+      event.preventDefault()
+      if (isImageFile(filePath)) {
+        if (app.isReady()) {
+          if (mainWindow) {
+            if (!initialPathConsumed) {
+              pendingAssociationPath = filePath
+            }
+            mainWindow.webContents.send('file:opened-from-association', filePath)
+          }
+        } else {
+          pendingOpenFilePath = filePath
         }
-      } else {
-        pendingOpenFilePath = filePath
       }
+    })
+  }
+
+  initialFilePath = findImageFileInArgs(process.argv)
+
+  app.whenReady().then(() => {
+    if (process.platform === 'win32') {
+      // Taskbar grouping and notifications key off this; without it Windows
+      // groups the window under the generic Electron identity.
+      app.setAppUserModelId('com.emil.picturebrowser')
     }
+    installApplicationMenu(() => mainWindow)
+    // Defer initial cache eviction so startup doesn't compete with first paint.
+    const initialCleanupTimer = setTimeout(() => {
+      void cleanupThumbnailCache()
+      void cleanupPreviewCache()
+    }, 30_000)
+    initialCleanupTimer.unref?.()
+    void initMetadataCache()
+    // Caps are enforced periodically; a long browsing session can otherwise
+    // push the caches past their budgets with no eviction until restart.
+    const cleanupTimer = setInterval(() => {
+      void cleanupThumbnailCache()
+      void cleanupPreviewCache()
+    }, 30 * 60 * 1000)
+    cleanupTimer.unref?.()
+
+    if (pendingOpenFilePath) {
+      initialFilePath = pendingOpenFilePath
+      pendingOpenFilePath = null
+    }
+
+    ipcMain.handle('file:get-initial-path', () => {
+      initialPathConsumed = true
+      const path = pendingAssociationPath ?? initialFilePath
+      pendingAssociationPath = null
+      initialFilePath = null
+      return path || null
+    })
+    ipcMain.handle('app:get-version', () => app.getVersion())
+
+    ipcMain.handle('directory:pick', async (_event, defaultPath?: unknown) => {
+      const result = await dialog.showOpenDialog({
+        properties: ['openDirectory'],
+        // Start where the user already is — re-drilling down from scratch
+        // every time is the kind of friction people remember.
+        ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {}),
+      })
+
+      if (result.canceled || result.filePaths.length === 0) {
+        return null
+      }
+
+      return result.filePaths[0]
+    })
+
+    ipcMain.handle('file:pick-image', async (_event, defaultPath?: unknown) => {
+      const result = await dialog.showOpenDialog({
+        properties: ['openFile'],
+        ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {}),
+        filters: [
+          {
+            name: 'Images',
+            extensions: IMAGE_PICKER_EXTENSIONS,
+          },
+        ],
+      })
+
+      if (result.canceled || result.filePaths.length === 0) {
+        return null
+      }
+
+      return result.filePaths[0]
+    })
+
+    // The explicit return-type annotation is the contract: returning the bare
+    // array here once compiled cleanly while every renderer-side load failed.
+    ipcMain.handle('directory:load', async (_event, directoryPath: string): Promise<DirectoryLoadResult> => {
+      if (typeof directoryPath !== 'string') {
+        return {
+          ok: false as const,
+          code: 'scan-failed',
+          message: 'Could not read the directory.',
+        }
+      }
+      try {
+        const images = await scanDirectory(directoryPath)
+        // Arm the watcher only on success: a failed load keeps the user's
+        // previous session — and the previous folder is what needs watching.
+        directoryWatcher.watch(directoryPath)
+        return { ok: true, images }
+      } catch (error) {
+        // Discriminated result: the renderer needs the reason, not a bare null,
+        // to tell "not a directory" from "permission denied" from "gone".
+        return {
+          ok: false as const,
+          code: 'scan-failed',
+          message: error instanceof Error ? error.message : 'Could not read the directory.',
+        }
+      }
+    })
+
+    ipcMain.handle('directory:load-metadata', (_event, paths: string[]) => {
+      if (!Array.isArray(paths)) {
+        return []
+      }
+      return loadMetadata(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
+    })
+
+    ipcMain.handle('directory:load-dimensions', (_event, paths: string[]) => {
+      if (!Array.isArray(paths)) {
+        return []
+      }
+      return loadImageDimensions(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
+    })
+
+    const previewWarmer = createPreviewWarmer({ hasPreviewByIdentity, scheduleDecode, getPreviewJpeg })
+    ipcMain.handle('previews:warm', (_event, items: unknown) => {
+      if (!Array.isArray(items)) {
+        return
+      }
+      // Defensive shape check: this rides the IPC boundary.
+      const valid = items.filter(
+        (item): item is { path: string; mtime: number; size: number } =>
+          typeof item === 'object' &&
+          item !== null &&
+          typeof (item as { path?: unknown }).path === 'string' &&
+          typeof (item as { mtime?: unknown }).mtime === 'number' &&
+          typeof (item as { size?: unknown }).size === 'number' &&
+          isImageFile((item as { path: string }).path),
+      )
+      previewWarmer.warm(valid)
+    })
+
+    ipcMain.handle('window:toggle-fullscreen', () => {
+      if (!mainWindow) {
+        return false
+      }
+
+      const nextValue = !mainWindow.isFullScreen()
+      mainWindow.setFullScreen(nextValue)
+      return nextValue
+    })
+
+    ipcMain.handle('window:is-fullscreen', () => {
+      return mainWindow?.isFullScreen() ?? false
+    })
+
+    const protocolDeps = {
+      isImageFile,
+      fetchOriginalFile: (filePath: string) => net.fetch(pathToFileURL(filePath).href),
+      scheduleDecode,
+      getThumbnailJpeg,
+      getPreviewJpeg,
+      readThumbnailByIdentity,
+      readPreviewByIdentity,
+    }
+    protocol.handle('pbimg', createPbimgHandler(protocolDeps))
+    protocol.handle('pbthumb', createPbthumbHandler(protocolDeps))
+    protocol.handle('pbprev', createPbprevHandler(protocolDeps))
+
+    ipcMain.handle('tags:read-index', async (_event, directoryPath: string) => {
+      if (typeof directoryPath !== 'string') {
+        return null
+      }
+      const tagsPath = path.join(directoryPath, '_tags.json')
+      try {
+        const content = await fs.readFile(tagsPath, 'utf-8')
+        const parsed = JSON.parse(content) as unknown
+        if (!isTagIndex(parsed)) {
+          console.error('Tag index has an unexpected shape; ignoring:', tagsPath)
+          return null
+        }
+        return parsed
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+          console.error('Failed to read tags index:', error)
+        }
+        return null
+      }
+    })
+
+    createWindow()
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createWindow()
+      }
+    })
   })
 }
-
-initialFilePath = findImageFileInArgs(process.argv)
-
-app.whenReady().then(() => {
-  if (process.platform === 'win32') {
-    // Taskbar grouping and notifications key off this; without it Windows
-    // groups the window under the generic Electron identity.
-    app.setAppUserModelId('com.emil.picturebrowser')
-  }
-  installApplicationMenu(() => mainWindow)
-  void cleanupThumbnailCache()
-  void cleanupPreviewCache()
-  void initMetadataCache()
-  // Caps are enforced at startup only; a long browsing session can otherwise
-  // push the caches past their budgets with no eviction until restart.
-  const cleanupTimer = setInterval(() => {
-    void cleanupThumbnailCache()
-    void cleanupPreviewCache()
-  }, 30 * 60 * 1000)
-  cleanupTimer.unref?.()
-
-  if (pendingOpenFilePath) {
-    initialFilePath = pendingOpenFilePath
-    pendingOpenFilePath = null
-  }
-
-  ipcMain.handle('file:get-initial-path', () => {
-    const path = pendingAssociationPath ?? initialFilePath
-    pendingAssociationPath = null
-    initialFilePath = null
-    return path || null
-  })
-  ipcMain.handle('app:get-version', () => app.getVersion())
-
-  ipcMain.handle('directory:pick', async (_event, defaultPath?: unknown) => {
-    const result = await dialog.showOpenDialog({
-      properties: ['openDirectory'],
-      // Start where the user already is — re-drilling down from scratch
-      // every time is the kind of friction people remember.
-      ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {}),
-    })
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return null
-    }
-
-    return result.filePaths[0]
-  })
-
-  ipcMain.handle('file:pick-image', async (_event, defaultPath?: unknown) => {
-    const result = await dialog.showOpenDialog({
-      properties: ['openFile'],
-      ...(typeof defaultPath === 'string' && defaultPath ? { defaultPath } : {}),
-      filters: [
-        {
-          name: 'Images',
-          extensions: IMAGE_PICKER_EXTENSIONS,
-        },
-      ],
-    })
-
-    if (result.canceled || result.filePaths.length === 0) {
-      return null
-    }
-
-    return result.filePaths[0]
-  })
-
-  // The explicit return-type annotation is the contract: returning the bare
-  // array here once compiled cleanly while every renderer-side load failed.
-  ipcMain.handle('directory:load', async (_event, directoryPath: string): Promise<DirectoryLoadResult> => {
-    try {
-      const images = await scanDirectory(directoryPath)
-      // Arm the watcher only on success: a failed load keeps the user's
-      // previous session — and the previous folder is what needs watching.
-      directoryWatcher.watch(directoryPath)
-      return { ok: true, images }
-    } catch (error) {
-      // Discriminated result: the renderer needs the reason, not a bare null,
-      // to tell "not a directory" from "permission denied" from "gone".
-      return {
-        ok: false as const,
-        code: 'scan-failed',
-        message: error instanceof Error ? error.message : 'Could not read the directory.',
-      }
-    }
-  })
-
-  ipcMain.handle('directory:load-metadata', (_event, paths: string[]) => {
-    if (!Array.isArray(paths)) {
-      return []
-    }
-    return loadMetadata(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
-  })
-
-  ipcMain.handle('directory:load-dimensions', (_event, paths: string[]) => {
-    if (!Array.isArray(paths)) {
-      return []
-    }
-    return loadImageDimensions(paths.filter((p) => typeof p === 'string' && isImageFile(p)))
-  })
-
-  const previewWarmer = createPreviewWarmer({ hasPreviewByIdentity, scheduleDecode, getPreviewJpeg })
-  ipcMain.handle('previews:warm', (_event, items: unknown) => {
-    if (!Array.isArray(items)) {
-      return
-    }
-    // Defensive shape check: this rides the IPC boundary.
-    const valid = items.filter(
-      (item): item is { path: string; mtime: number; size: number } =>
-        typeof item === 'object' &&
-        item !== null &&
-        typeof (item as { path?: unknown }).path === 'string' &&
-        typeof (item as { mtime?: unknown }).mtime === 'number' &&
-        typeof (item as { size?: unknown }).size === 'number' &&
-        isImageFile((item as { path: string }).path),
-    )
-    previewWarmer.warm(valid)
-  })
-
-  ipcMain.handle('window:toggle-fullscreen', () => {
-    if (!mainWindow) {
-      return false
-    }
-
-    const nextValue = !mainWindow.isFullScreen()
-    mainWindow.setFullScreen(nextValue)
-    return nextValue
-  })
-
-  ipcMain.handle('window:is-fullscreen', () => {
-    return mainWindow?.isFullScreen() ?? false
-  })
-
-  const protocolDeps = {
-    isImageFile,
-    fetchOriginalFile: (filePath: string) => net.fetch(pathToFileURL(filePath).href),
-    scheduleDecode,
-    getThumbnailJpeg,
-    getPreviewJpeg,
-    readValidPreview,
-    readThumbnailByIdentity,
-    readPreviewByIdentity,
-  }
-  protocol.handle('pbimg', createPbimgHandler(protocolDeps))
-  protocol.handle('pbthumb', createPbthumbHandler(protocolDeps))
-  protocol.handle('pbprev', createPbprevHandler(protocolDeps))
-
-  ipcMain.handle('tags:read-index', async (_event, directoryPath: string) => {
-    try {
-      const tagsPath = path.join(directoryPath, '_tags.json')
-      const exists = await fs.access(tagsPath).then(() => true).catch(() => false)
-      if (!exists) {
-        return null
-      }
-      const content = await fs.readFile(tagsPath, 'utf-8')
-      const parsed = JSON.parse(content) as unknown
-      if (!isTagIndex(parsed)) {
-        console.error('Tag index has an unexpected shape; ignoring:', tagsPath)
-        return null
-      }
-      return parsed
-    } catch (error) {
-      console.error('Failed to read tags index:', error)
-      return null
-    }
-  })
-
-  createWindow()
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createWindow()
-    }
-  })
-})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

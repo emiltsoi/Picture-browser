@@ -1,8 +1,7 @@
 import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import crypto from 'node:crypto'
-import { writeFileAtomic } from './fs-utils.js'
+import { getContentCacheKey, readCachedFile, writeCachedFile } from './disk-cache.js'
 import { mapWithConcurrency, normaliseCachePath } from './utils.js'
 
 // Thumbnails are generated at one canonical size regardless of the size
@@ -13,9 +12,26 @@ import { mapWithConcurrency, normaliseCachePath } from './utils.js'
 export const THUMBNAIL_CANONICAL_WIDTH = 192
 export const THUMBNAIL_CANONICAL_HEIGHT = 144
 
+// Concurrent requests for the same thumbnail share one decode instead of
+// generating twice.
+const inflightThumbnails = new Map<string, Promise<Buffer>>()
+
 // Returns the JPEG bytes for a thumbnail of `filePath`, reading from the
 // on-disk cache when possible and writing through on a miss.
-export async function getThumbnailJpeg(filePath: string): Promise<Buffer> {
+export function getThumbnailJpeg(filePath: string): Promise<Buffer> {
+  const key = normaliseCachePath(filePath)
+  const inflight = inflightThumbnails.get(key)
+  if (inflight) {
+    return inflight
+  }
+  const generation = generateThumbnailJpeg(filePath).finally(() => {
+    inflightThumbnails.delete(key)
+  })
+  inflightThumbnails.set(key, generation)
+  return generation
+}
+
+async function generateThumbnailJpeg(filePath: string): Promise<Buffer> {
   const stats = await fs.stat(filePath)
   const cacheKey = getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size)
 
@@ -50,41 +66,15 @@ export function getThumbnailCacheDir() {
 }
 
 export function getThumbnailCacheKey(filePath: string, mtime: number, size: number) {
-  const hash = crypto
-    .createHash('sha256')
-    .update(`${normaliseCachePath(filePath)}|${mtime}|${size}`)
-    .digest('hex')
-  return hash
+  return getContentCacheKey(filePath, mtime, size)
 }
 
-export async function readCachedThumbnail(cacheKey: string): Promise<Buffer | null> {
-  try {
-    const cacheDir = getThumbnailCacheDir()
-    const cachePath = path.join(cacheDir, `${cacheKey}.jpg`)
-    const data = await fs.readFile(cachePath)
-    if (data.length === 0) {
-      // A zero-length entry is never a valid JPEG — treat it as a miss and
-      // clear it so the next read doesn't pay for the validation again.
-      void fs.unlink(cachePath).catch(() => {})
-      return null
-    }
-    return data
-  } catch {
-    return null
-  }
+export function readCachedThumbnail(cacheKey: string): Promise<Buffer | null> {
+  return readCachedFile(getThumbnailCacheDir(), cacheKey)
 }
 
-export async function writeCachedThumbnail(cacheKey: string, jpeg: Buffer): Promise<void> {
-  if (jpeg.length === 0) {
-    return // An empty payload is never a valid cache entry.
-  }
-  try {
-    const cacheDir = getThumbnailCacheDir()
-    await fs.mkdir(cacheDir, { recursive: true })
-    await writeFileAtomic(path.join(cacheDir, `${cacheKey}.jpg`), jpeg)
-  } catch (error) {
-    console.error('Failed to cache thumbnail:', error)
-  }
+export function writeCachedThumbnail(cacheKey: string, jpeg: Buffer): Promise<void> {
+  return writeCachedFile(getThumbnailCacheDir(), cacheKey, jpeg, 'thumbnail')
 }
 
 export async function cleanupThumbnailCache(maxAgeDays = 30): Promise<void> {

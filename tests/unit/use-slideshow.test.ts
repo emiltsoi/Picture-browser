@@ -55,4 +55,90 @@ describe('useSlideshow', () => {
       vi.useRealTimers()
     }
   })
+
+  it('stops after visiting every image once in shuffle mode with stopAtEnd', async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    try {
+      const visited: number[] = []
+      const onStop = vi.fn()
+      let currentIndex = 0
+      const shuffleConfig: SlideshowConfig = {
+        ...config,
+        order: 'shuffle',
+        loop: true,
+        stopAtEnd: true,
+      }
+      const onNavigate = vi.fn((next: number) => {
+        visited.push(next)
+        currentIndex = next
+      })
+
+      const { rerender } = renderHook(
+        ({ index }: { index: number }) =>
+          useSlideshow({
+            isPlaying: true,
+            config: shuffleConfig,
+            imageCount: 3,
+            currentIndex: index,
+            onNavigate,
+            onStop,
+          }),
+        { initialProps: { index: currentIndex } },
+      )
+
+      // 3 images -> 2 transitions to reach shuffleIndex 2, then stop.
+      for (let step = 0; step < 3; step++) {
+        await vi.advanceTimersByTimeAsync(1000)
+        rerender({ index: currentIndex })
+      }
+
+      expect(onStop).toHaveBeenCalledTimes(1)
+      expect(visited).toHaveLength(2)
+    } finally {
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
+
+  it('stops after visiting every image once in shuffle mode with loop false', async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    try {
+      const onStop = vi.fn()
+      let currentIndex = 0
+      const shuffleConfig: SlideshowConfig = {
+        ...config,
+        order: 'shuffle',
+        loop: false,
+        stopAtEnd: false,
+      }
+      const onNavigate = vi.fn((next: number) => {
+        currentIndex = next
+      })
+
+      const { rerender } = renderHook(
+        ({ index }: { index: number }) =>
+          useSlideshow({
+            isPlaying: true,
+            config: shuffleConfig,
+            imageCount: 3,
+            currentIndex: index,
+            onNavigate,
+            onStop,
+          }),
+        { initialProps: { index: currentIndex } },
+      )
+
+      for (let step = 0; step < 3; step++) {
+        await vi.advanceTimersByTimeAsync(1000)
+        rerender({ index: currentIndex })
+      }
+
+      expect(onStop).toHaveBeenCalledTimes(1)
+    } finally {
+      randomSpy.mockRestore()
+      vi.useRealTimers()
+    }
+  })
 })

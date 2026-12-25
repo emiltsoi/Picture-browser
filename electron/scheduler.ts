@@ -10,8 +10,6 @@
 //   1  visible     — sidebar thumbnails and neighbor prefetching
 //   2  background  — idle-time preview warming; yields to everything
 type Task<T> = {
-  tier: number
-  sequence: number
   run: () => Promise<T>
   resolve: (value: T) => void
   reject: (error: unknown) => void
@@ -23,10 +21,34 @@ export const TIER_BACKGROUND = 2
 
 const DEFAULT_CONCURRENCY = 6
 
+class FifoQueue<T> {
+  private items: T[] = []
+  private head = 0
+
+  push(item: T): void {
+    this.items.push(item)
+  }
+
+  shift(): T | undefined {
+    if (this.head >= this.items.length) {
+      return undefined
+    }
+    const item = this.items[this.head++]
+    if (this.head === this.items.length) {
+      this.items.length = 0
+      this.head = 0
+    } else if (this.head > 64 && this.head * 2 >= this.items.length) {
+      this.items = this.items.slice(this.head)
+      this.head = 0
+    }
+    return item
+  }
+}
+
 export function createScheduler(concurrency = DEFAULT_CONCURRENCY) {
-  const queue: Array<Task<unknown>> = []
+  const visibleQueue = new FifoQueue<Task<unknown>>()
+  const backgroundQueue = new FifoQueue<Task<unknown>>()
   let inflight = 0
-  let sequence = 0
 
   function start(task: Task<unknown>) {
     inflight++
@@ -48,19 +70,8 @@ export function createScheduler(concurrency = DEFAULT_CONCURRENCY) {
   }
 
   function pump() {
-    // Interactive tasks start immediately regardless of lane occupancy: they
-    // are the pixels the user is staring at, and the scheduler cannot preempt
-    // in-flight work — so interactive work must never wait for a lane at all.
-    // Transient CPU oversubscription is the acceptable cost.
-    for (let index = queue.findIndex((task) => task.tier === TIER_INTERACTIVE); index !== -1; index = queue.findIndex((task) => task.tier === TIER_INTERACTIVE)) {
-      const [task] = queue.splice(index, 1)
-      start(task)
-    }
-
-    while (inflight < concurrency && queue.length > 0) {
-      // Highest priority first; FIFO within a tier.
-      queue.sort((a, b) => a.tier - b.tier || a.sequence - b.sequence)
-      const task = queue.shift()
+    while (inflight < concurrency) {
+      const task = visibleQueue.shift() ?? backgroundQueue.shift()
       if (!task) {
         return
       }
@@ -70,7 +81,19 @@ export function createScheduler(concurrency = DEFAULT_CONCURRENCY) {
 
   return function schedule<T>(tier: number, run: () => Promise<T>): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      queue.push({ tier, sequence: sequence++, run, resolve, reject } as Task<unknown>)
+      const task = { run, resolve, reject } as Task<unknown>
+      // Interactive tasks start immediately regardless of lane occupancy: they
+      // are the pixels the user is staring at, and the scheduler cannot preempt
+      // in-flight work — so interactive work must never wait for a lane at all.
+      if (tier === TIER_INTERACTIVE) {
+        start(task)
+        return
+      }
+      if (tier === TIER_VISIBLE) {
+        visibleQueue.push(task)
+      } else {
+        backgroundQueue.push(task)
+      }
       pump()
     })
   }

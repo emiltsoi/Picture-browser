@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import type { SortField, SortDirection, FitMode } from '../types'
 import {
   MIN_CUSTOM_ZOOM,
@@ -52,7 +53,7 @@ const fitOptions: Array<{ value: FitMode; label: string }> = [
   { value: 'custom', label: 'Custom Size' },
 ]
 
-export default function Toolbar({
+function Toolbar({
   directoryPath,
   onDirectoryPathChange,
   onOpen,
@@ -215,3 +216,5 @@ export default function Toolbar({
     </header>
   )
 }
+
+export default memo(Toolbar)

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { Profiler } from 'react'
+import { render, screen, act } from '@testing-library/react'
 import Sidebar from '../../src/components/Sidebar'
 import type { ImageItem, TagIndex } from '../../src/types'
 
@@ -210,5 +211,64 @@ describe('Sidebar Component', () => {
       />,
     )
     expect(list.scrollTop).toBeGreaterThan(0)
+  })
+
+  it('mounts only the skeleton list when content is stale and loading', () => {
+    const { container } = render(
+      <Sidebar {...defaultProps} isLoading={true} contentStale={true} />,
+    )
+
+    expect(container.querySelectorAll('.thumbnail-list')).toHaveLength(1)
+    expect(container.querySelectorAll('.skeleton-thumbnail')).toHaveLength(8)
+    expect(screen.queryByText('image1.jpg')).not.toBeInTheDocument()
+  })
+
+  it('does not re-render when scrolling within the same virtualized row window', () => {
+    const manyImages: ImageItem[] = Array.from({ length: 100 }, (_, i) => ({
+      path: `/test/img${i}.jpg`,
+      name: `img${i}.jpg`,
+      size: 1024000,
+      modifiedTime: 1704067200000,
+      width: 1920,
+      height: 1080,
+      resolution: 2073600,
+      mimeType: 'image/jpeg',
+      isAnimated: false,
+    }))
+    const onRender = vi.fn()
+    const { container } = render(
+      <Profiler id="sidebar" onRender={onRender}>
+        <Sidebar {...defaultProps} images={manyImages} selectedIndex={0} />
+      </Profiler>,
+    )
+    const list = container.querySelector('.thumbnail-list') as HTMLElement
+    expect(list).toBeTruthy()
+    Object.defineProperty(list, 'clientHeight', { value: 500, configurable: true })
+
+    // Move off the exact row boundary (scrollTop = 0) into row 0 (10px):
+    // with rowStep = 98 and viewportHeight = 500, rows [0, 14) are visible
+    // for every scrollTop in (0, 88].
+    act(() => {
+      list.scrollTop = 10
+      list.dispatchEvent(new Event('scroll'))
+    })
+    const rendersAtWindowStart = onRender.mock.calls.length
+
+    act(() => {
+      list.scrollTop = 40
+      list.dispatchEvent(new Event('scroll'))
+    })
+    act(() => {
+      list.scrollTop = 70
+      list.dispatchEvent(new Event('scroll'))
+    })
+    expect(onRender.mock.calls.length).toBe(rendersAtWindowStart)
+
+    // Positive control: scrolling well past a row boundary updates the window and re-renders.
+    act(() => {
+      list.scrollTop = 2000
+      list.dispatchEvent(new Event('scroll'))
+    })
+    expect(onRender.mock.calls.length).toBeGreaterThan(rendersAtWindowStart)
   })
 })

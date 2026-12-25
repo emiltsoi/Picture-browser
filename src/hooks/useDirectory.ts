@@ -144,9 +144,6 @@ const DIMENSIONS_BATCH = 200
 
 export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   const onLoadedRef = useRef(onLoaded)
-  useEffect(() => {
-    onLoadedRef.current = onLoaded
-  })
 
   const [directoryPath, setDirectoryPath] = useState('')
   const [images, setImages] = useState<ImageItem[]>([])
@@ -158,9 +155,6 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   // (manual or file-watcher) don't flash skeletons or reset scroll.
   const [contentStale, setContentStale] = useState(false)
   const loadedDirectoryPathRef = useRef(loadedDirectoryPath)
-  useEffect(() => {
-    loadedDirectoryPathRef.current = loadedDirectoryPath
-  })
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [tagIndex, setTagIndex] = useState<TagIndex | null>(null)
   const [isLoading, setIsLoading] = useState(false)
@@ -169,14 +163,14 @@ export function useDirectory({ api, onLoaded }: UseDirectoryOptions) {
   // Read the latest path inside loadDirectory without making it a dependency —
   // a changing dep would re-subscribe the mount effect below on every load.
   const directoryPathRef = useRef(directoryPath)
-  useEffect(() => {
-    directoryPathRef.current = directoryPath
-  })
   // Latest-value refs for the file-watcher callback, which must not
   // re-subscribe on every selection change.
   const imagesRef = useRef(images)
   const selectedIndexRef = useRef(selectedIndex)
   useEffect(() => {
+    onLoadedRef.current = onLoaded
+    loadedDirectoryPathRef.current = loadedDirectoryPath
+    directoryPathRef.current = directoryPath
     imagesRef.current = images
     selectedIndexRef.current = selectedIndex
   })

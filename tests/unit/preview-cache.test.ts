@@ -183,10 +183,44 @@ describe('preview cache', () => {
       // Aspect-preserving fit into the canonical thumbnail box: 192/2560 is
       // the tighter ratio, so height lands at 1707 * (192/2560) = 128.
       expect(resize).toHaveBeenCalledWith({ width: 192, height: 128, quality: 'good' })
-      // Both cache entries written — one read of the original produced both.
+      // Both cache entries written — one read of the original produced both,
+      // reusing the exact same cache key hash.
+      await vi.waitFor(() => expect(mockFs.writeFile).toHaveBeenCalledTimes(2))
+      const expectedKey = getPreviewCacheKey('/img/a.jpg', 1000, 2048)
       const writtenPaths = mockFs.writeFile.mock.calls.map((call) => String(call[0]))
-      expect(writtenPaths.some((p) => p.includes('previews'))).toBe(true)
-      expect(writtenPaths.some((p) => p.includes('thumbs'))).toBe(true)
+      expect(writtenPaths.some((p) => p.includes('previews') && p.includes(`${expectedKey}.jpg.tmp-`))).toBe(true)
+      expect(writtenPaths.some((p) => p.includes('thumbs') && p.includes(`${expectedKey}.jpg.tmp-`))).toBe(true)
+    })
+
+    it('deduplicates concurrent generations using normalised paths', async () => {
+      const jpeg = Buffer.from('shared-preview')
+      let resolveDecode!: (value: unknown) => void
+      mockFs.stat.mockResolvedValue({ mtimeMs: 1000, size: 2048 } as never)
+      mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+      mockFs.mkdir.mockResolvedValue(undefined)
+      mockFs.writeFile.mockResolvedValue(undefined)
+      mockFs.rename.mockResolvedValue(undefined)
+      mockCreateThumbnailFromPath.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDecode = resolve
+        }) as never,
+      )
+
+      const first = getPreviewJpeg('/img/Same.jpg')
+      const second = getPreviewJpeg(process.platform === 'win32' ? '/img/same.jpg' : '/img/Same.jpg')
+      await vi.waitFor(() => expect(mockCreateThumbnailFromPath).toHaveBeenCalledTimes(1))
+
+      resolveDecode({
+        toJPEG: vi.fn(() => jpeg),
+        isEmpty: () => false,
+        getSize: () => ({ width: 2560, height: 1707 }),
+        resize: vi.fn(() => ({ toJPEG: vi.fn(() => Buffer.from('t')), isEmpty: () => false })),
+      })
+
+      const [r1, r2] = await Promise.all([first, second])
+      expect(r1).toBe(jpeg)
+      expect(r2).toBe(jpeg)
+      expect(mockCreateThumbnailFromPath).toHaveBeenCalledTimes(1)
     })
 
     it('still returns the preview when thumbnail derivation fails', async () => {

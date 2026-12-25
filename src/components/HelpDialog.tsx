@@ -10,10 +10,10 @@ export default function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
   const [version, setVersion] = useState('')
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !version) {
       void window.pictureBrowserAPI?.getVersion().then(setVersion)
     }
-  }, [isOpen])
+  }, [isOpen, version])
 
   if (!isOpen) {
     return null

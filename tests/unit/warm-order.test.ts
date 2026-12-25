@@ -62,4 +62,38 @@ describe('previewWarmOrder', () => {
     const paths = previewWarmOrder(ten.slice(0, 2), 0).map((img) => img.path)
     expect(paths).toEqual(['/img/1.jpg'])
   })
+
+  it('skips images with metadataPending set to true', () => {
+    const images = [
+      makeImage(0),
+      makeImage(1, { metadataPending: true }),
+      makeImage(2),
+      makeImage(3, { metadataPending: false }),
+    ]
+    const paths = previewWarmOrder(images, 0).map((img) => img.path)
+    expect(paths).toEqual(['/img/2.jpg', '/img/3.jpg'])
+  })
+
+  it('caps output to the default limit of 150 on large albums', () => {
+    const many = Array.from({ length: 1000 }, (_, i) => makeImage(i))
+    const result = previewWarmOrder(many, 500)
+    expect(result).toHaveLength(150)
+    // Closest forward item is first, and none are the current index.
+    expect(result[0].path).toBe('/img/501.jpg')
+    expect(result.map((img) => img.path)).not.toContain('/img/500.jpg')
+  })
+
+  it('matches full sort order for the horizon window with an explicit limit', () => {
+    const many = Array.from({ length: 400 }, (_, i) => makeImage(i))
+    const bounded = previewWarmOrder(many, 200, 20).map((img) => img.path)
+    const fullTop20 = previewWarmOrder(many, 200, Number.POSITIVE_INFINITY)
+      .slice(0, 20)
+      .map((img) => img.path)
+    expect(bounded).toEqual(fullTop20)
+  })
+
+  it('returns empty array when limit is non-positive', () => {
+    expect(previewWarmOrder(ten, 2, 0)).toEqual([])
+    expect(previewWarmOrder(ten, 2, -5)).toEqual([])
+  })
 })

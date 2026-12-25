@@ -48,4 +48,41 @@ describe('useImageNavigation direction tracking', () => {
     act(() => result.current.selectFilteredIndex(0))
     expect(result.current.directionRef.current).toBe(-1)
   })
+
+  it('keeps callbacks referentially stable across image list updates and reads latest lists', () => {
+    const initialImages = [makeImage('/a/1.jpg'), makeImage('/a/2.jpg')]
+    const { result, rerender } = renderHook(
+      ({ images, filtered }: { images: ImageItem[]; filtered: ImageItem[] }) => {
+        const [selectedIndex, setSelectedIndex] = useState(0)
+        const nav = useImageNavigation(images, filtered, setSelectedIndex)
+        return { selectedIndex, ...nav }
+      },
+      { initialProps: { images: initialImages, filtered: initialImages } },
+    )
+
+    const initialSelect = result.current.selectFilteredIndex
+    const initialPrev = result.current.goToPreviousImage
+    const initialNext = result.current.goToNextImage
+
+    // Simulate a metadata batch replacing array/item references and adding an item.
+    const updatedImages = [
+      { ...makeImage('/a/1.jpg'), size: 100 },
+      { ...makeImage('/a/2.jpg'), size: 200 },
+      { ...makeImage('/a/3.jpg'), size: 300 },
+    ]
+    const reversedFiltered = [...updatedImages].reverse()
+    rerender({ images: updatedImages, filtered: reversedFiltered })
+
+    expect(result.current.selectFilteredIndex).toBe(initialSelect)
+    expect(result.current.goToPreviousImage).toBe(initialPrev)
+    expect(result.current.goToNextImage).toBe(initialNext)
+
+    // Selecting filtered index 0 should pick the first item in the UPDATED filtered list (index 2 in master).
+    act(() => result.current.selectFilteredIndex(0))
+    expect(result.current.selectedIndex).toBe(2)
+
+    // Moving next in the reversed filtered list moves to index 1 in master.
+    act(() => result.current.goToNextImage())
+    expect(result.current.selectedIndex).toBe(1)
+  })
 })

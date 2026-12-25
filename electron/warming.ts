@@ -52,6 +52,7 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
   // Semaphore keeping the walk at most MAX_IN_FLIGHT generations in flight.
   let inFlight = 0
   const waiters: Array<() => void> = []
+
   function release() {
     inFlight--
     const waiter = waiters.shift()
@@ -59,8 +60,9 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
       waiter()
     }
   }
+
   async function acquire() {
-    if (inFlight >= MAX_IN_FLIGHT) {
+    while (inFlight >= MAX_IN_FLIGHT) {
       await new Promise<void>((resolve) => waiters.push(resolve))
     }
     inFlight++
@@ -68,6 +70,18 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
 
   function memoKey(item: WarmItem): string {
     return `${normaliseCachePath(item.path)}|${item.mtime}|${item.size}`
+  }
+
+  function setMemo(key: string, value: boolean): void {
+    if (memo.has(key)) {
+      memo.delete(key)
+    } else if (memo.size >= MEMO_LIMIT) {
+      const oldest = memo.keys().next().value
+      if (oldest !== undefined) {
+        memo.delete(oldest)
+      }
+    }
+    memo.set(key, value)
   }
 
   async function exists(item: WarmItem): Promise<boolean> {
@@ -83,10 +97,7 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
       // Existence check itself failed — treat as missing and try to generate.
       result = false
     }
-    if (memo.size >= MEMO_LIMIT) {
-      memo.clear()
-    }
-    memo.set(key, result)
+    setMemo(key, result)
     return result
   }
 
@@ -95,6 +106,10 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
       if (myGeneration !== generation) {
         return
       }
+      // Phase A sentinel entries have no content identity yet; skip them.
+      if (item.mtime <= 0 || item.size <= 0) {
+        continue
+      }
       if (await exists(item)) {
         continue
       }
@@ -102,6 +117,10 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
         return
       }
       await acquire()
+      if (myGeneration !== generation) {
+        release()
+        return
+      }
       deps
         .scheduleDecode(TIER_BACKGROUND, () => deps.getPreviewJpeg(item.path))
         .then(
@@ -111,15 +130,12 @@ export function createPreviewWarmer(deps: WarmerDeps): PreviewWarmer {
             // on every re-walk forever, defeating the memo for exactly the
             // files warming itself produced.
             if (result) {
-              memo.set(memoKey(item), true)
+              setMemo(memoKey(item), true)
             }
             release()
           },
           release,
         )
-    }
-    while (inFlight > 0) {
-      await new Promise<void>((resolve) => waiters.push(resolve))
     }
   }
 

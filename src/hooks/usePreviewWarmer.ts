@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import type { ImageItem } from '../types'
 import { previewWarmOrder } from '../utils/warm-order'
 
@@ -12,23 +12,64 @@ import { previewWarmOrder } from '../utils/warm-order'
  * the user and no cancellation bookkeeping is needed here.
  */
 export function usePreviewWarmer(images: ImageItem[], selectedIndex: number | null): void {
+  const lastSignatureRef = useRef('')
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+    }
+  }, [])
+
   useEffect(() => {
     const api = window.pictureBrowserAPI
     if (!api || selectedIndex === null || images.length < 2) {
+      lastSignatureRef.current = ''
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
       return
     }
 
+    const candidates = previewWarmOrder(images, selectedIndex).filter(
+      (image) => !(image.modifiedTime === 0 && image.size === 0),
+    )
+    if (candidates.length === 0) {
+      lastSignatureRef.current = ''
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current)
+        timerRef.current = null
+      }
+      return
+    }
+
+    const signature = candidates
+      .map((image) => `${image.path}\0${image.modifiedTime}\0${image.size}`)
+      .join('\n')
+    if (signature === lastSignatureRef.current) {
+      return
+    }
+    lastSignatureRef.current = signature
+
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+    }
+
     // Debounced: rapid navigation must not restart the walk (nor ship a
-    // thousand-entry list over IPC) on every keystroke — warming follows the
+    // large list over IPC) on every keystroke — warming follows the
     // position the user settles on, which is also the ordering that matters.
-    const timer = window.setTimeout(() => {
-      const items = previewWarmOrder(images, selectedIndex).map((image) => ({
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      const items = candidates.map((image) => ({
         path: image.path,
         mtime: image.modifiedTime,
         size: image.size,
       }))
       void api.warmPreviews(items)
     }, 300)
-    return () => window.clearTimeout(timer)
   }, [images, selectedIndex])
 }

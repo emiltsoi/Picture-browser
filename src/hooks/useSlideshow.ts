@@ -26,7 +26,7 @@ export function useSlideshow({ isPlaying, config, imageCount, currentIndex, onNa
 
   const stopTimer = () => {
     if (timerRef.current !== null) {
-      clearInterval(timerRef.current)
+      window.clearTimeout(timerRef.current)
       timerRef.current = null
     }
   }
@@ -34,6 +34,8 @@ export function useSlideshow({ isPlaying, config, imageCount, currentIndex, onNa
   useEffect(() => {
     if (!isPlaying) {
       stopTimer()
+      shuffleSequenceRef.current = []
+      shuffleIndexRef.current = 0
       return
     }
 
@@ -43,12 +45,14 @@ export function useSlideshow({ isPlaying, config, imageCount, currentIndex, onNa
     // running — a zombie state.
     if (imageCount === 0) {
       stopTimer()
+      shuffleSequenceRef.current = []
+      shuffleIndexRef.current = 0
       onStopRef.current?.()
       return
     }
 
     if (config.order === 'shuffle') {
-      if (shuffleSequenceRef.current.length === 0 || shuffleSequenceRef.current.length !== imageCount) {
+      if (shuffleSequenceRef.current.length !== imageCount) {
         const sequence = Array.from({ length: imageCount }, (_, i) => i)
         for (let i = sequence.length - 1; i > 0; i--) {
           const j = Math.floor(Math.random() * (i + 1))
@@ -57,11 +61,15 @@ export function useSlideshow({ isPlaying, config, imageCount, currentIndex, onNa
         shuffleSequenceRef.current = sequence
         shuffleIndexRef.current = 0
       }
+    } else if (shuffleSequenceRef.current.length > 0) {
+      shuffleSequenceRef.current = []
+      shuffleIndexRef.current = 0
     }
 
     const atEnd =
       (config.order === 'forward' && currentIndex >= imageCount - 1) ||
-      (config.order === 'reverse' && currentIndex <= 0)
+      (config.order === 'reverse' && currentIndex <= 0) ||
+      (config.order === 'shuffle' && shuffleIndexRef.current >= shuffleSequenceRef.current.length - 1)
 
     // At the end: stop when "Stop at End" is checked, or when there is no loop;
     // otherwise wrap around on the next tick.
@@ -71,16 +79,32 @@ export function useSlideshow({ isPlaying, config, imageCount, currentIndex, onNa
       return
     }
 
-    timerRef.current = window.setInterval(() => {
-      if (config.order === 'shuffle') {
-        shuffleIndexRef.current = (shuffleIndexRef.current + 1) % shuffleSequenceRef.current.length
-        onNavigateRef.current(shuffleSequenceRef.current[shuffleIndexRef.current])
-      } else if (config.order === 'forward') {
-        onNavigateRef.current(currentIndex >= imageCount - 1 ? 0 : currentIndex + 1)
-      } else if (config.order === 'reverse') {
-        onNavigateRef.current(currentIndex <= 0 ? imageCount - 1 : currentIndex - 1)
-      }
-    }, config.intervalMs)
+    const scheduleNext = () => {
+      timerRef.current = window.setTimeout(() => {
+        timerRef.current = null
+        if (config.order === 'shuffle') {
+          const nextShuffleIndex = (shuffleIndexRef.current + 1) % shuffleSequenceRef.current.length
+          shuffleIndexRef.current = nextShuffleIndex
+          const nextIndex = shuffleSequenceRef.current[nextShuffleIndex]
+          onNavigateRef.current(nextIndex)
+          // If the next shuffled slide is the current index, React won't re-run
+          // this effect via currentIndex — handle stop/continue explicitly.
+          if (nextIndex === currentIndex) {
+            if (nextShuffleIndex >= shuffleSequenceRef.current.length - 1 && (config.stopAtEnd || !config.loop)) {
+              onStopRef.current?.()
+            } else {
+              scheduleNext()
+            }
+          }
+        } else if (config.order === 'forward') {
+          onNavigateRef.current(currentIndex >= imageCount - 1 ? 0 : currentIndex + 1)
+        } else if (config.order === 'reverse') {
+          onNavigateRef.current(currentIndex <= 0 ? imageCount - 1 : currentIndex - 1)
+        }
+      }, config.intervalMs)
+    }
+
+    scheduleNext()
 
     return () => stopTimer()
   }, [isPlaying, config, imageCount, currentIndex])

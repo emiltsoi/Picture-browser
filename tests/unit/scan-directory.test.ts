@@ -219,7 +219,7 @@ describe('loadImageDimensions', () => {
     expect(mockSetCachedDimensions).toHaveBeenCalledWith('/img/a.jpg', 2048, 1700000000000, 1920, 1080)
   })
 
-  it('does not cache failed reads', async () => {
+  it('does not cache or stat failed reads', async () => {
     mockFs.stat.mockResolvedValue(fileStats as never)
     mockImageSize.mockImplementationOnce((_p: string, cb: (err: Error | null) => void) =>
       cb(new Error('unreadable'))
@@ -228,7 +228,45 @@ describe('loadImageDimensions', () => {
     const results = await loadImageDimensions(['/img/bad.jpg'])
 
     expect(results[0]).toEqual({ path: '/img/bad.jpg', width: null, height: null })
+    expect(mockFs.stat).not.toHaveBeenCalled()
     expect(mockSetCachedDimensions).not.toHaveBeenCalled()
+  })
+
+  it('reuses stats recorded by loadMetadata without re-statting', async () => {
+    mockFs.stat.mockResolvedValue(fileStats as never)
+    mockGetCachedDimensions.mockReturnValue(null)
+    await loadMetadata(['/img/reuse.jpg'])
+    mockFs.stat.mockClear()
+
+    await loadImageDimensions(['/img/reuse.jpg'])
+
+    expect(mockFs.stat).not.toHaveBeenCalled()
+    expect(mockSetCachedDimensions).toHaveBeenCalledWith('/img/reuse.jpg', 2048, 1700000000000, 1920, 1080)
+  })
+
+  it('bounds concurrent dimension reads to at most 64', async () => {
+    let inflight = 0
+    let peak = 0
+    const prevImpl = mockImageSize.getMockImplementation()
+    mockFs.stat.mockResolvedValue(fileStats as never)
+    mockImageSize.mockImplementation((_p: string, cb: (err: Error | null, res?: { width: number; height: number }) => void) => {
+      inflight++
+      peak = Math.max(peak, inflight)
+      setTimeout(() => {
+        inflight--
+        cb(null, { width: 100, height: 100 })
+      }, 2)
+    })
+
+    try {
+      const paths = Array.from({ length: 100 }, (_, i) => `/img/c-${i}.jpg`)
+      await loadImageDimensions(paths)
+      expect(peak).toBeLessThanOrEqual(64)
+    } finally {
+      if (prevImpl) {
+        mockImageSize.mockImplementation(prevImpl)
+      }
+    }
   })
 
   it('still returns dimensions when the stat for caching fails', async () => {

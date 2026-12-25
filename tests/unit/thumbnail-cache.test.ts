@@ -138,11 +138,21 @@ describe('Thumbnail Cache', () => {
       expect(mockFs.rename).not.toHaveBeenCalled()
     })
 
-    it('handles write errors gracefully', async () => {
-      mockFs.mkdir.mockRejectedValue(new Error('Permission denied'))
+    it('handles write errors gracefully and retries mkdir after failure', async () => {
+      mockGetPath.mockReturnValue('/mock/userdata-fail')
+      mockFs.mkdir.mockRejectedValueOnce(new Error('Permission denied'))
+      mockFs.writeFile.mockResolvedValue(undefined)
+      mockFs.rename.mockResolvedValue(undefined)
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
       await expect(writeCachedThumbnail('abc123', Buffer.from('x'))).resolves.toBeUndefined()
+      expect(mockFs.writeFile).not.toHaveBeenCalled()
+
+      // Failed mkdir must not be memoized — next write retries and succeeds.
+      mockFs.mkdir.mockResolvedValueOnce(undefined)
+      await writeCachedThumbnail('abc123', Buffer.from('x'))
+      expect(mockFs.mkdir).toHaveBeenCalledTimes(2)
+      expect(mockFs.writeFile).toHaveBeenCalledTimes(1)
 
       consoleSpy.mockRestore()
     })
@@ -197,6 +207,32 @@ describe('Thumbnail Cache', () => {
 
       await expect(getThumbnailJpeg('/img/broken.jpg')).rejects.toThrow()
       expect(mockFs.writeFile).not.toHaveBeenCalled()
+    })
+
+    it('deduplicates concurrent requests for the same thumbnail', async () => {
+      const jpeg = Buffer.from('dedup-jpeg')
+      let resolveDecode!: (value: unknown) => void
+      mockFs.stat.mockResolvedValue({ mtimeMs: 1234567890, size: 1024 } as never)
+      mockFs.readFile.mockRejectedValue(new Error('ENOENT'))
+      mockFs.mkdir.mockResolvedValue(undefined)
+      mockFs.writeFile.mockResolvedValue(undefined)
+      mockFs.rename.mockResolvedValue(undefined)
+      mockCreateThumbnailFromPath.mockReturnValue(
+        new Promise((resolve) => {
+          resolveDecode = resolve
+        }) as never,
+      )
+
+      const first = getThumbnailJpeg('/img/Dedup.jpg')
+      const second = getThumbnailJpeg(process.platform === 'win32' ? '/img/dedup.jpg' : '/img/Dedup.jpg')
+      await vi.waitFor(() => expect(mockCreateThumbnailFromPath).toHaveBeenCalledTimes(1))
+
+      resolveDecode({ toJPEG: vi.fn(() => jpeg), isEmpty: () => false })
+      const [r1, r2] = await Promise.all([first, second])
+
+      expect(r1).toBe(jpeg)
+      expect(r2).toBe(jpeg)
+      expect(mockCreateThumbnailFromPath).toHaveBeenCalledTimes(1)
     })
   })
 

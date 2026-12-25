@@ -29,4 +29,10 @@ describe('getTagEntry', () => {
     expect(getTagEntry(images, 'missing.jpg')).toBeUndefined()
     expect(getTagEntry(undefined, 'photo.jpg')).toBeUndefined()
   })
+
+  it('does not strip dotfiles to an empty key', () => {
+    const withEmpty = { '': { tags: ['wrong'], ext: '', sizeKb: 1 } }
+    expect(getTagEntry(withEmpty, '.hidden')).toBeUndefined()
+    expect(getTagEntry(images, 'photo')).toEqual(images.photo)
+  })
 })

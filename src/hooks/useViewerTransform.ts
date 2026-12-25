@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
-import type { FitMode, ImageItem } from '../types'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { FitMode } from '../types'
 import {
   ZOOM_STEP,
   clampZoomPercent,
@@ -14,9 +14,8 @@ import { usePersistedState } from './usePersistedState'
 interface UseViewerTransformOptions {
   isPictureMode: boolean
   naturalImageSize: { width: number; height: number }
-  selectedImageUrl: string
-  // Signals that trigger a re-bind of the stage wheel listener or a pan reset.
-  selectedImage: ImageItem | null
+  // Keyed on path so Phase B metadata updates don't re-run transform effects.
+  selectedPath: string | null
   selectedIndex: number
   viewerStageRef: React.RefObject<HTMLDivElement>
   viewerImageRef: React.RefObject<HTMLImageElement>
@@ -28,8 +27,7 @@ interface UseViewerTransformOptions {
 export function useViewerTransform({
   isPictureMode,
   naturalImageSize,
-  selectedImageUrl,
-  selectedImage,
+  selectedPath,
   selectedIndex,
   viewerStageRef,
   viewerImageRef,
@@ -41,8 +39,20 @@ export function useViewerTransform({
   const [customZoomPercent, setCustomZoomPercent] = useState(100)
   const [picturePan, setPicturePan] = useState({ x: 0, y: 0 })
 
-  const dragStateRef = useRef<{ isDragging: boolean; startX: number; startY: number; scrollLeft: number; scrollTop: number; panX: number; panY: number }>({
+  const livePanRef = useRef({ x: 0, y: 0 })
+  const panRafRef = useRef<number | null>(null)
+  const dragStateRef = useRef<{
+    isDragging: boolean
+    pointerId: number | null
+    startX: number
+    startY: number
+    scrollLeft: number
+    scrollTop: number
+    panX: number
+    panY: number
+  }>({
     isDragging: false,
+    pointerId: null,
     startX: 0,
     startY: 0,
     scrollLeft: 0,
@@ -56,6 +66,13 @@ export function useViewerTransform({
     initialZoom: 100,
   })
   const wheelAccumulatorRef = useRef(createWheelAccumulator())
+
+  const cancelPendingPanRaf = useCallback(() => {
+    if (panRafRef.current !== null) {
+      cancelAnimationFrame(panRafRef.current)
+      panRafRef.current = null
+    }
+  }, [])
 
   const getCurrentClampedPicturePan = useCallback(
     (nextPanX: number, nextPanY: number) => {
@@ -72,7 +89,7 @@ export function useViewerTransform({
     [naturalImageSize, fitMode, customZoomPercent, viewerStageRef],
   )
 
-  function getCurrentDisplayZoomPercent() {
+  const getCurrentDisplayZoomPercent = useCallback(() => {
     const imageElement = viewerImageRef.current
     const baseWidth = imageElement?.naturalWidth ?? naturalImageSize.width
     const currentRenderedWidth = imageElement ? imageElement.getBoundingClientRect().width : renderedWidthRef.current
@@ -85,20 +102,18 @@ export function useViewerTransform({
       baseWidth,
       currentRenderedWidth,
     )
-  }
+  }, [viewerImageRef, naturalImageSize, renderedWidthRef, fitMode, customZoomPercent, isPictureMode])
 
-  function syncCustomZoomFromCurrentDisplay() {
-    setCustomZoomPercent(getCurrentDisplayZoomPercent())
-  }
-
-  function changeFitMode(nextFitMode: FitMode) {
-    if (nextFitMode !== fitMode && selectedImageUrl) {
-      syncCustomZoomFromCurrentDisplay()
+  const changeFitMode = useCallback((nextFitMode: FitMode) => {
+    if (nextFitMode !== fitMode && selectedPath) {
+      setCustomZoomPercent(getCurrentDisplayZoomPercent())
     }
 
     setFitMode(nextFitMode)
+    cancelPendingPanRaf()
+    livePanRef.current = { x: 0, y: 0 }
     setPicturePan({ x: 0, y: 0 })
-  }
+  }, [fitMode, selectedPath, getCurrentDisplayZoomPercent, setFitMode, cancelPendingPanRaf])
 
   // Does the image currently overflow the stage enough to be pannable?
   // Wheel should scroll what overflows and only navigate when it doesn't.
@@ -170,55 +185,75 @@ export function useViewerTransform({
       }
       return
     }
-    setPicturePan((current) =>
-      getCurrentClampedPicturePan(
+    setPicturePan((current) => {
+      const next = getCurrentClampedPicturePan(
         axis === 'x' ? current.x - delta : current.x,
         axis === 'y' ? current.y - delta : current.y,
-      ),
-    )
+      )
+      livePanRef.current = next
+      return next
+    })
   }
 
   function handleViewerPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType === 'mouse' && event.button !== 0) {
+      return
+    }
+
     const stage = event.currentTarget as HTMLDivElement
-    pointerStateRef.current.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    const pointerState = pointerStateRef.current
+    pointerState.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
 
     // Capture every pointer, not just the second: losing the first pointer's
-    // events mid-pinch breaks the gesture's geometry tracking.
-    stage.setPointerCapture(event.pointerId)
+    // events mid-pinch or mid-drag breaks gesture tracking.
+    stage.setPointerCapture?.(event.pointerId)
 
-    if (pointerStateRef.current.activePointers.size === 1 && event.pointerType !== 'mouse') {
-      // One-finger drag pans when the image overflows — the touch equivalent
-      // of the mouse drag below. Mouse pointers are left to the mousedown
-      // path so the two never double-apply the same drag.
+    if (pointerState.activePointers.size === 1) {
       const canPanHorizontally = isPictureMode ? true : stage.scrollWidth > stage.clientWidth
       const canPanVertically = isPictureMode ? true : stage.scrollHeight > stage.clientHeight
       if (canPanHorizontally || canPanVertically) {
         dragStateRef.current = {
           isDragging: true,
+          pointerId: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
           scrollLeft: stage.scrollLeft,
           scrollTop: stage.scrollTop,
-          panX: picturePan.x,
-          panY: picturePan.y,
+          panX: livePanRef.current.x,
+          panY: livePanRef.current.y,
         }
         stage.classList.add('viewer-stage-dragging')
+        if (event.pointerType === 'mouse') {
+          event.preventDefault()
+        }
       }
-    }
-
-    if (pointerStateRef.current.activePointers.size === 2) {
-      const pointers = Array.from(pointerStateRef.current.activePointers.values())
+    } else if (pointerState.activePointers.size === 2) {
+      if (dragStateRef.current.isDragging) {
+        dragStateRef.current.isDragging = false
+        dragStateRef.current.pointerId = null
+        stage.classList.remove('viewer-stage-dragging')
+        cancelPendingPanRaf()
+        if (isPictureMode) {
+          setPicturePan(livePanRef.current)
+        }
+      }
+      const pointers = Array.from(pointerState.activePointers.values())
       const dx = pointers[1].x - pointers[0].x
       const dy = pointers[1].y - pointers[0].y
-      pointerStateRef.current.initialDistance = Math.sqrt(dx * dx + dy * dy)
-      pointerStateRef.current.initialZoom = getCurrentDisplayZoomPercent()
+      pointerState.initialDistance = Math.sqrt(dx * dx + dy * dy)
+      pointerState.initialZoom = getCurrentDisplayZoomPercent()
     }
   }
 
   function handleViewerPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const pointers = pointerStateRef.current.activePointers
 
-    if (pointers.size === 1 && dragStateRef.current.isDragging && event.pointerType !== 'mouse') {
+    if (
+      pointers.size === 1 &&
+      dragStateRef.current.isDragging &&
+      dragStateRef.current.pointerId === event.pointerId
+    ) {
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
       const stage = viewerStageRef.current
       const dragState = dragStateRef.current
       if (!stage) {
@@ -227,7 +262,17 @@ export function useViewerTransform({
       const deltaX = event.clientX - dragState.startX
       const deltaY = event.clientY - dragState.startY
       if (isPictureMode) {
-        setPicturePan(getCurrentClampedPicturePan(dragState.panX + deltaX, dragState.panY + deltaY))
+        const clamped = getCurrentClampedPicturePan(dragState.panX + deltaX, dragState.panY + deltaY)
+        livePanRef.current = clamped
+        if (panRafRef.current === null) {
+          panRafRef.current = requestAnimationFrame(() => {
+            panRafRef.current = null
+            const img = viewerImageRef.current
+            if (img) {
+              img.style.transform = `translate(${livePanRef.current.x}px, ${livePanRef.current.y}px)`
+            }
+          })
+        }
         return
       }
       stage.scrollLeft = dragState.scrollLeft - deltaX
@@ -260,13 +305,22 @@ export function useViewerTransform({
   }
 
   function handleViewerPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const stage = viewerStageRef.current
     pointerStateRef.current.activePointers.delete(event.pointerId)
+    if (stage?.hasPointerCapture?.(event.pointerId)) {
+      stage.releasePointerCapture(event.pointerId)
+    }
     if (pointerStateRef.current.activePointers.size < 2) {
       pointerStateRef.current.initialDistance = 0
     }
-    if (pointerStateRef.current.activePointers.size === 0 && dragStateRef.current.isDragging) {
+    if (dragStateRef.current.isDragging && dragStateRef.current.pointerId === event.pointerId) {
       dragStateRef.current.isDragging = false
-      viewerStageRef.current?.classList.remove('viewer-stage-dragging')
+      dragStateRef.current.pointerId = null
+      stage?.classList.remove('viewer-stage-dragging')
+      cancelPendingPanRaf()
+      if (isPictureMode) {
+        setPicturePan(livePanRef.current)
+      }
     }
   }
 
@@ -279,38 +333,6 @@ export function useViewerTransform({
     }
   }
 
-  function handleViewerMouseDown(event: ReactMouseEvent<HTMLDivElement>) {
-    const stage = event.currentTarget
-    if (!stage) {
-      return
-    }
-
-    if (event.button !== 0) {
-      return
-    }
-
-    const canPanHorizontally = isPictureMode ? true : stage.scrollWidth > stage.clientWidth
-    const canPanVertically = isPictureMode ? true : stage.scrollHeight > stage.clientHeight
-
-    if (!canPanHorizontally && !canPanVertically) {
-      return
-    }
-
-    dragStateRef.current = {
-      isDragging: true,
-      startX: event.clientX,
-      startY: event.clientY,
-      scrollLeft: stage.scrollLeft,
-      scrollTop: stage.scrollTop,
-      panX: picturePan.x,
-      panY: picturePan.y,
-    }
-
-    event.preventDefault()
-    event.stopPropagation()
-    stage.classList.add('viewer-stage-dragging')
-  }
-
   const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => {})
   useEffect(() => {
     wheelHandlerRef.current = handleViewerWheel
@@ -320,7 +342,6 @@ export function useViewerTransform({
   // preventDefault() a no-op — bind a native non-passive listener on the stage.
   // Keyed on path (not the item object) so background dimension merges don't
   // churn the listener subscription.
-  const selectedPath = selectedImage?.path ?? null
   useEffect(() => {
     const stage = viewerStageRef.current
     if (!stage) return
@@ -345,51 +366,19 @@ export function useViewerTransform({
     update()
     window.addEventListener('resize', update)
     return () => window.removeEventListener('resize', update)
-  }, [isPictureMode, fitMode, customZoomPercent, naturalImageSize, selectedImageUrl, viewerStageRef])
+  }, [isPictureMode, fitMode, customZoomPercent, naturalImageSize, selectedPath, viewerStageRef])
 
-  useEffect(() => {
-    const onMouseMove = (event: MouseEvent) => {
-      const stage = viewerStageRef.current
-      const dragState = dragStateRef.current
-
-      if (!stage || !dragState.isDragging) {
-        return
-      }
-
-      const deltaX = event.clientX - dragState.startX
-      const deltaY = event.clientY - dragState.startY
-
-      if (isPictureMode) {
-        setPicturePan(getCurrentClampedPicturePan(dragState.panX + deltaX, dragState.panY + deltaY))
-        return
-      }
-
-      stage.scrollLeft = dragState.scrollLeft - deltaX
-      stage.scrollTop = dragState.scrollTop - deltaY
-    }
-
-    const onMouseUp = () => {
-      const stage = viewerStageRef.current
-      dragStateRef.current.isDragging = false
-      stage?.classList.remove('viewer-stage-dragging')
-    }
-
-    window.addEventListener('mousemove', onMouseMove)
-    window.addEventListener('mouseup', onMouseUp)
-
-    return () => {
-      window.removeEventListener('mousemove', onMouseMove)
-      window.removeEventListener('mouseup', onMouseUp)
-    }
-  }, [isPictureMode, viewerStageRef, getCurrentClampedPicturePan])
+  useEffect(() => cancelPendingPanRaf, [cancelPendingPanRaf])
 
   // Pan resets only when the image or the mode changes — never on zoom.
   // Keying this on zoom made every Ctrl+wheel tick snap the pan back to
   // center, which made zooming into a detail impossible. As the image
   // geometry changes the pan is instead re-clamped by the effect below.
   useEffect(() => {
+    cancelPendingPanRaf()
+    livePanRef.current = { x: 0, y: 0 }
     setPicturePan({ x: 0, y: 0 })
-  }, [selectedIndex, isPictureMode, fitMode])
+  }, [selectedIndex, isPictureMode, fitMode, cancelPendingPanRaf])
 
   // Recompute renderedWidthRef on window resize and fit mode changes
   useEffect(() => {
@@ -403,7 +392,7 @@ export function useViewerTransform({
     updateRenderedWidth()
     window.addEventListener('resize', updateRenderedWidth)
     return () => window.removeEventListener('resize', updateRenderedWidth)
-  }, [fitMode, customZoomPercent, selectedImageUrl, viewerImageRef, renderedWidthRef])
+  }, [fitMode, customZoomPercent, selectedPath, viewerImageRef, renderedWidthRef])
 
   useEffect(() => {
     if (!isPictureMode) {
@@ -416,8 +405,12 @@ export function useViewerTransform({
       stage.scrollTop = 0
     }
 
-    setPicturePan((current) => getCurrentClampedPicturePan(current.x, current.y))
-  }, [isPictureMode, selectedImageUrl, viewerStageRef, getCurrentClampedPicturePan])
+    setPicturePan((current) => {
+      const next = getCurrentClampedPicturePan(current.x, current.y)
+      livePanRef.current = next
+      return next
+    })
+  }, [isPictureMode, selectedPath, viewerStageRef, getCurrentClampedPicturePan])
 
   return {
     fitMode,
@@ -425,7 +418,6 @@ export function useViewerTransform({
     picturePan,
     changeFitMode,
     setCustomZoomPercent,
-    onMouseDown: handleViewerMouseDown,
     onDoubleClick: handleViewerDoubleClick,
     onPointerDown: handleViewerPointerDown,
     onPointerMove: handleViewerPointerMove,

@@ -1,4 +1,4 @@
-import { TIER_BACKGROUND, TIER_INTERACTIVE, TIER_VISIBLE } from './scheduler.js'
+import { TIER_INTERACTIVE, TIER_VISIBLE } from './scheduler.js'
 
 // Custom image protocol handlers, extracted from main.ts as dependency-
 // injected factories so the correctness-critical logic (tier selection,
@@ -12,9 +12,6 @@ export interface ProtocolDeps {
   scheduleDecode: <T>(tier: number, run: () => Promise<T>) => Promise<T>
   getThumbnailJpeg: (filePath: string) => Promise<Buffer>
   getPreviewJpeg: (filePath: string) => Promise<Buffer | null>
-  // Cheap fast path: the cached preview bytes if valid for current file
-  // content, null otherwise (no decoding).
-  readValidPreview: (filePath: string) => Promise<Buffer | null>
   // Zero-roundtrip fast paths: cache reads keyed by the scan-observed content
   // identity carried in the request URL — no filesystem access to the original
   // at all. On network drives a stat is a full RTT, so these skip the latency
@@ -27,8 +24,11 @@ export interface ProtocolDeps {
 
 const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable'
 
-function pathFromRequest(request: Request): string {
-  return new URL(request.url).searchParams.get('path') ?? ''
+function jpegResponse(buf: Buffer, cacheControl: string): Response {
+  const view = new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength)
+  return new Response(view, {
+    headers: { 'content-type': 'image/jpeg', 'cache-control': cacheControl },
+  })
 }
 
 function notFound(): Response {
@@ -42,18 +42,18 @@ function notFound(): Response {
 // across dev and production. pbthumb/pbprev build on the same foundation.
 export function createPbimgHandler(deps: ProtocolDeps) {
   return async (request: Request): Promise<Response> => {
-    const filePath = pathFromRequest(request)
+    const url = new URL(request.url)
+    const filePath = url.searchParams.get('path') ?? ''
     if (!filePath || !deps.isImageFile(filePath)) {
       return notFound()
     }
 
     try {
       const upstream = await deps.fetchOriginalFile(filePath)
-      // Versioned URLs (v/sz in the query) are content-addressed, so the
-      // bytes behind them never change — mark them immutable like the
-      // thumbnail/preview tiers. Unversioned callers get no caching contract.
-      const url = new URL(request.url)
-      if (url.searchParams.has('v') && url.searchParams.has('sz')) {
+      // Only real content-addressed identities (positive v and sz) are
+      // immutable; sentinel (v=0&sz=0) or unversioned callers get no contract.
+      const hasIdentity = Number(url.searchParams.get('v')) > 0 && Number(url.searchParams.get('sz')) > 0
+      if (hasIdentity) {
         const headers = new Headers(upstream.headers)
         headers.set('cache-control', IMMUTABLE_CACHE)
         return new Response(upstream.body, { status: upstream.status, headers })
@@ -76,39 +76,34 @@ export function createPbthumbHandler(deps: ProtocolDeps) {
     }
 
     // Zero-roundtrip fast path: the scan-observed identity rides in the URL,
-    // so a cache hit needs no filesystem access to the original — a full RTT
-    // saved per thumbnail on network drives.
+    // so a cache hit needs no filesystem access to the original and never
+    // blocks behind CPU decode lanes.
     const mtime = Number(url.searchParams.get('v'))
     const size = Number(url.searchParams.get('sz'))
-    if (mtime > 0 && size > 0) {
-      const hit = await deps.scheduleDecode(TIER_VISIBLE, () => deps.readThumbnailByIdentity(filePath, mtime, size))
+    const hasIdentity = mtime > 0 && size > 0
+    const cacheControl = hasIdentity ? IMMUTABLE_CACHE : 'no-store'
+    if (hasIdentity) {
+      const hit = await deps.readThumbnailByIdentity(filePath, mtime, size)
       if (hit) {
-        return new Response(new Uint8Array(hit), {
-          headers: { 'content-type': 'image/jpeg', 'cache-control': IMMUTABLE_CACHE },
-        })
+        return jpegResponse(hit, cacheControl)
       }
     }
 
     try {
       const jpeg = await deps.scheduleDecode(TIER_VISIBLE, () => deps.getThumbnailJpeg(filePath))
-      // Versioned URLs (the v param carries mtime) make immutable caching
-      // safe: overwritten content means a new URL, never a stale hit.
-      return new Response(new Uint8Array(jpeg), {
-        headers: { 'content-type': 'image/jpeg', 'cache-control': IMMUTABLE_CACHE },
-      })
+      return jpegResponse(jpeg, cacheControl)
     } catch {
       return notFound()
     }
   }
 }
 
-// Screen-size preview: pbprev://local/?path=<encoded>&v=<mtime>.
+// Screen-size preview: pbprev://local/?path=<encoded>&v=<mtime>&sz=<size>.
 //
-// Cache hit: the preview bytes, immutable-cacheable (the URL's mtime version
-// param means overwritten content is always a new URL). Warming traffic
-// (bg=2) gets no-store responses: it exists only to trigger generation, and
-// caching ~800KB per file in Chromium's HTTP cache as well would double
-// storage and churn out the useful entries.
+// Cache hit: the preview bytes, served directly from disk without entering
+// the decode scheduler. Only real identity URLs (positive v and sz) are
+// immutable-cacheable; unversioned / Phase A sentinel URLs get no-store so
+// they never poison Chromium's HTTP cache.
 //
 // Cache miss: the request waits on generation (deduplicated across
 // concurrent requesters) and falls back to original bytes only when the
@@ -125,30 +120,18 @@ export function createPbprevHandler(deps: ProtocolDeps) {
       return notFound()
     }
 
-    const isWarm = url.searchParams.get('bg') === '2'
-    const tier = isWarm ? TIER_BACKGROUND : TIER_INTERACTIVE
-
     // Zero-roundtrip fast path: the scan-observed identity rides in the URL,
-    // so a cache hit needs no filesystem access to the original — a full RTT
-    // saved per image on network drives, for display, prefetch, and warming
-    // traffic alike. A miss falls through to generation, which stats the file
-    // anyway and thereby self-corrects for content changed since the scan.
+    // so a cache hit needs no filesystem access to the original and never
+    // blocks behind CPU decode lanes. A miss falls through to generation,
+    // which stats the file anyway and self-corrects for changed content.
     const mtime = Number(url.searchParams.get('v'))
     const size = Number(url.searchParams.get('sz'))
-    if (mtime > 0 && size > 0) {
-      const hit = await deps.scheduleDecode(tier, () => deps.readPreviewByIdentity(filePath, mtime, size))
+    const hasIdentity = mtime > 0 && size > 0
+    const cacheControl = hasIdentity ? IMMUTABLE_CACHE : 'no-store'
+    if (hasIdentity) {
+      const hit = await deps.readPreviewByIdentity(filePath, mtime, size)
       if (hit) {
-        return new Response(new Uint8Array(hit), {
-          headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
-        })
-      }
-    } else {
-      // Legacy unversioned URLs: validate against live file state instead.
-      const cached = await deps.scheduleDecode(tier, () => deps.readValidPreview(filePath))
-      if (cached) {
-        return new Response(new Uint8Array(cached), {
-          headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
-        })
+        return jpegResponse(hit, cacheControl)
       }
     }
 
@@ -156,20 +139,13 @@ export function createPbprevHandler(deps: ProtocolDeps) {
     // Serving original bytes instead was measured to be neutral-to-harmful:
     // cold-start latency is CPU-contention-bound, and rendering the original
     // doubles the decode work per image.
-    const jpeg = await deps.scheduleDecode(tier, () => deps.getPreviewJpeg(filePath))
+    const jpeg = await deps.scheduleDecode(TIER_INTERACTIVE, () => deps.getPreviewJpeg(filePath))
     if (jpeg) {
-      return new Response(new Uint8Array(jpeg), {
-        headers: { 'content-type': 'image/jpeg', 'cache-control': isWarm ? 'no-store' : IMMUTABLE_CACHE },
-      })
+      return jpegResponse(jpeg, cacheControl)
     }
 
-    // Generation failed (undecodable format). Warming traffic wanted only the
-    // generation — a bare 204 avoids shipping megabytes of originals to a
-    // fire-and-forget fetch; interactive traffic falls back to the original
-    // so the user always gets something displayable.
-    if (isWarm) {
-      return new Response(null, { status: 204 })
-    }
+    // Generation failed (undecodable format): fall back to original bytes so
+    // the user always gets something displayable.
     try {
       return await deps.fetchOriginalFile(filePath)
     } catch {

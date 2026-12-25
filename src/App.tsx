@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { SortDirection, SortField, SlideshowConfig } from './types'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ImageItem, SortDirection, SortField, SlideshowConfig } from './types'
 import Toolbar from './components/Toolbar'
 import Sidebar from './components/Sidebar'
 import Viewer from './components/Viewer'
@@ -16,7 +16,6 @@ import { usePreviewWarmer } from './hooks/usePreviewWarmer'
 import { useSlideshow } from './hooks/useSlideshow'
 import { useViewerTransform } from './hooks/useViewerTransform'
 import { classifyDroppedPath } from './utils/drop'
-import { getTagEntry } from './utils/tags'
 import { getEscapeAction } from './utils/escape'
 import { normalizeSlideshowConfig } from './utils/slideshow'
 import { shouldIgnoreKeyEvent } from './utils/keyboard'
@@ -30,6 +29,29 @@ const DEFAULT_SLIDESHOW_CONFIG: SlideshowConfig = {
   stopAtEnd: false,
   transition: 'crossfade',
   transitionMs: 400,
+}
+
+const EMPTY_TAGS: string[] = []
+
+function normalizeSavedSlideshowConfig(raw: unknown): SlideshowConfig {
+  // Persisted config can be hand-edited nonsense — validate ranges and
+  // the interval/transition invariant rather than trusting it.
+  return normalizeSlideshowConfig({
+    ...DEFAULT_SLIDESHOW_CONFIG,
+    ...(typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? raw : {}),
+  })
+}
+
+function getTagSet(map: Map<string, Set<string>>, fileName: string): Set<string> | undefined {
+  const exact = map.get(fileName)
+  if (exact) {
+    return exact
+  }
+  const dotIndex = fileName.lastIndexOf('.')
+  if (dotIndex > 0) {
+    return map.get(fileName.slice(0, dotIndex))
+  }
+  return undefined
 }
 
 export default function App() {
@@ -50,19 +72,11 @@ export default function App() {
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set())
   const [tagFilterMode, setTagFilterMode] = useState<TagFilterMode>('and')
   const [isTagFilterOpen, setIsTagFilterOpen] = useState(false)
-  const [slideshowConfig, setSlideshowConfig] = useState<SlideshowConfig>(() => {
-    const saved = localStorage.getItem('slideshowConfig')
-    if (saved) {
-      try {
-        // Persisted config can be hand-edited nonsense — validate ranges and
-        // the interval/transition invariant rather than trusting it.
-        return normalizeSlideshowConfig({ ...DEFAULT_SLIDESHOW_CONFIG, ...JSON.parse(saved) })
-      } catch {
-        // Fall back to defaults
-      }
-    }
-    return DEFAULT_SLIDESHOW_CONFIG
-  })
+  const [slideshowConfig, setSlideshowConfig] = usePersistedState<SlideshowConfig>(
+    'slideshowConfig',
+    DEFAULT_SLIDESHOW_CONFIG,
+    normalizeSavedSlideshowConfig,
+  )
 
   const {
     directoryPath,
@@ -93,40 +107,78 @@ export default function App() {
   })
 
   useEffect(() => {
-    localStorage.setItem('slideshowConfig', JSON.stringify(slideshowConfig))
-  }, [slideshowConfig])
-
-  useEffect(() => {
     void api?.isFullscreen().then(setIsFullscreen)
   }, [api])
 
   const selectedImage = images[selectedIndex] ?? null
 
-  const sortedImages = useMemo(
-    () => sortImages(images, sortField, sortDirection),
-    [images, sortField, sortDirection],
-  )
+  const sortedNameOrderRef = useRef<{ paths: string[]; direction: SortDirection } | null>(null)
+  const sortedImages = useMemo(() => {
+    if (sortField !== 'name') {
+      sortedNameOrderRef.current = null
+      return sortImages(images, sortField, sortDirection)
+    }
+    const cached = sortedNameOrderRef.current
+    if (cached && cached.direction === sortDirection && cached.paths.length === images.length) {
+      const byPath = new Map<string, ImageItem>()
+      for (const image of images) {
+        byPath.set(image.path, image)
+      }
+      if (byPath.size === images.length) {
+        const reordered: ImageItem[] = new Array(cached.paths.length)
+        let allMatched = true
+        for (let i = 0; i < cached.paths.length; i++) {
+          const item = byPath.get(cached.paths[i])
+          if (!item) {
+            allMatched = false
+            break
+          }
+          reordered[i] = item
+        }
+        if (allMatched) {
+          return reordered
+        }
+      }
+    }
+    const sorted = sortImages(images, sortField, sortDirection)
+    sortedNameOrderRef.current = {
+      paths: sorted.map((image) => image.path),
+      direction: sortDirection,
+    }
+    return sorted
+  }, [images, sortField, sortDirection])
+
+  const tagSetByKey = useMemo(() => {
+    if (!tagIndex) {
+      return null
+    }
+    const map = new Map<string, Set<string>>()
+    for (const [key, entry] of Object.entries(tagIndex.images)) {
+      map.set(key, new Set(entry.tags))
+    }
+    return map
+  }, [tagIndex])
 
   const filteredImages = useMemo(() => {
-    if (!tagIndex || selectedTags.size === 0) {
+    if (!tagSetByKey || selectedTags.size === 0) {
       return sortedImages
     }
 
     const selectedTagsArray = Array.from(selectedTags)
 
     return sortedImages.filter((image) => {
-      const tagEntry = getTagEntry(tagIndex.images, image.name)
+      const tagSet = getTagSet(tagSetByKey, image.name)
 
-      if (!tagEntry) {
+      if (!tagSet) {
         return false
       }
 
       if (tagFilterMode === 'and') {
-        return selectedTagsArray.every((tag) => tagEntry.tags.includes(tag))
+        return selectedTagsArray.every((tag) => tagSet.has(tag))
       }
-      return selectedTagsArray.some((tag) => tagEntry.tags.includes(tag))
+      return selectedTagsArray.some((tag) => tagSet.has(tag))
     })
-  }, [sortedImages, tagIndex, selectedTags, tagFilterMode])
+  }, [sortedImages, tagSetByKey, selectedTags, tagFilterMode])
 
   const displaySelectedIndex = useMemo(
     () => getDisplaySelectedIndex(filteredImages, selectedImage?.path),
@@ -152,7 +204,7 @@ export default function App() {
     setSelectedIndex,
   )
 
-  const { selectedImageUrl, naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError } = useImageLoader({
+  const { naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError } = useImageLoader({
     selectedImage,
     renderedWidthRef,
   })
@@ -163,7 +215,6 @@ export default function App() {
     picturePan,
     changeFitMode,
     setCustomZoomPercent,
-    onMouseDown,
     onDoubleClick,
     onPointerDown,
     onPointerMove,
@@ -172,8 +223,7 @@ export default function App() {
   } = useViewerTransform({
     isPictureMode,
     naturalImageSize,
-    selectedImageUrl,
-    selectedImage,
+    selectedPath: selectedImage?.path ?? null,
     selectedIndex,
     viewerStageRef,
     viewerImageRef,
@@ -233,7 +283,34 @@ export default function App() {
 
   usePreviewWarmer(filteredImages, displaySelectedIndex)
 
-  async function handleToggleFullscreen() {
+  const directoryPathRef = useRef(directoryPath)
+  const selectedImagePathRef = useRef(selectedImage?.path)
+  useEffect(() => {
+    directoryPathRef.current = directoryPath
+    selectedImagePathRef.current = selectedImage?.path
+  })
+
+  const handleOpen = useCallback(() => {
+    void loadDirectory()
+  }, [loadDirectory])
+
+  const handleBrowse = useCallback(() => {
+    void browseDirectory()
+  }, [browseDirectory])
+
+  const handleOpenPicture = useCallback(() => {
+    void openImageFile()
+  }, [openImageFile])
+
+  const handleRefresh = useCallback(() => {
+    void loadDirectory(directoryPathRef.current, selectedImagePathRef.current)
+  }, [loadDirectory])
+
+  const handleShowHelp = useCallback(() => setIsHelpOpen(true), [])
+  const handleShowSlideshowConfig = useCallback(() => setIsSlideshowConfigOpen(true), [])
+  const handleShowTagFilter = useCallback(() => setIsTagFilterOpen(true), [])
+
+  const handleToggleFullscreen = useCallback(async () => {
     if (!api) {
       setError('Desktop bridge is unavailable.')
       return
@@ -241,9 +318,9 @@ export default function App() {
 
     const nextValue = await api.toggleFullscreen()
     setIsFullscreen(nextValue)
-  }
+  }, [api, setError])
 
-  async function handleTogglePictureMode() {
+  const handleTogglePictureMode = useCallback(async () => {
     if (!api) {
       setError('Desktop bridge is unavailable.')
       return
@@ -257,7 +334,7 @@ export default function App() {
     }
 
     setIsPictureMode(nextPictureMode)
-  }
+  }, [api, isPictureMode, isFullscreen, setError])
 
   const keyHandlerRef = useRef<(event: KeyboardEvent) => void>(() => {})
   useEffect(() => {
@@ -367,22 +444,39 @@ export default function App() {
   // slideshow) the pointer is chrome. Hide after 2.5s of stillness,
   // restore on any movement.
   const [isCursorHidden, setIsCursorHidden] = useState(false)
+  const isCursorHiddenRef = useRef(false)
   const isImmersive = isFullscreen || isPictureMode || isSlideshowPlaying
   useEffect(() => {
     if (!isImmersive) {
+      isCursorHiddenRef.current = false
       setIsCursorHidden(false)
       return
     }
     let timer = 0
-    const arm = () => {
-      setIsCursorHidden(false)
+    let lastArmedAt = 0
+    const scheduleHide = () => {
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => setIsCursorHidden(true), 2500)
+      timer = window.setTimeout(() => {
+        isCursorHiddenRef.current = true
+        setIsCursorHidden(true)
+      }, 2500)
     }
-    arm()
-    window.addEventListener('mousemove', arm)
+    const onMouseMove = () => {
+      if (isCursorHiddenRef.current) {
+        isCursorHiddenRef.current = false
+        setIsCursorHidden(false)
+      }
+      const now = Date.now()
+      if (now - lastArmedAt >= 250) {
+        lastArmedAt = now
+        scheduleHide()
+      }
+    }
+    lastArmedAt = Date.now()
+    scheduleHide()
+    window.addEventListener('mousemove', onMouseMove)
     return () => {
-      window.removeEventListener('mousemove', arm)
+      window.removeEventListener('mousemove', onMouseMove)
       window.clearTimeout(timer)
     }
   }, [isImmersive])
@@ -456,11 +550,15 @@ export default function App() {
     }
   }, [selectedImage, directoryPath])
 
-  const curatedTags = useMemo(
-    () => tagIndex?.curatedTags
-      ?? [...new Set(Object.values(tagIndex?.images ?? {}).flatMap((entry) => entry.tags))],
-    [tagIndex],
-  )
+  const curatedTags = useMemo(() => {
+    if (!tagIndex) {
+      return EMPTY_TAGS
+    }
+    return (
+      tagIndex.curatedTags ??
+      [...new Set(Object.values(tagIndex.images).flatMap((entry) => entry.tags))]
+    )
+  }, [tagIndex])
 
   return (
     <div
@@ -486,14 +584,14 @@ export default function App() {
       <Toolbar
         directoryPath={directoryPath}
         onDirectoryPathChange={setDirectoryPath}
-        onOpen={() => void loadDirectory()}
-        onBrowse={() => void browseDirectory()}
-        onOpenPicture={() => void openImageFile()}
-        onRefresh={() => void loadDirectory(directoryPath, selectedImage?.path)}
+        onOpen={handleOpen}
+        onBrowse={handleBrowse}
+        onOpenPicture={handleOpenPicture}
+        onRefresh={handleRefresh}
         sortField={sortField}
         onSortFieldChange={setSortField}
         sortDirection={sortDirection}
-        onSortDirectionChange={(dir) => setSortDirection(dir)}
+        onSortDirectionChange={setSortDirection}
         fitMode={fitMode}
         onFitModeChange={changeFitMode}
         thumbnailSize={thumbnailSize}
@@ -501,14 +599,14 @@ export default function App() {
         customZoomPercent={customZoomPercent}
         onCustomZoomPercentChange={setCustomZoomPercent}
         isFullscreen={isFullscreen}
-        onToggleFullscreen={() => void handleToggleFullscreen()}
+        onToggleFullscreen={handleToggleFullscreen}
         isPictureMode={isPictureMode}
-        onTogglePictureMode={() => void handleTogglePictureMode()}
-        onShowHelp={() => setIsHelpOpen(true)}
-        onShowSlideshowConfig={() => setIsSlideshowConfigOpen(true)}
+        onTogglePictureMode={handleTogglePictureMode}
+        onShowHelp={handleShowHelp}
+        onShowSlideshowConfig={handleShowSlideshowConfig}
         hasTagIndex={tagIndex !== null}
         activeTagCount={selectedTags.size}
-        onShowTagFilter={() => setIsTagFilterOpen(true)}
+        onShowTagFilter={handleShowTagFilter}
         isLoading={isLoading}
         hasSelectedImage={!!selectedImage}
         isHidden={isPictureMode}
@@ -540,7 +638,6 @@ export default function App() {
             slideshowTransition={slideshowConfig.transition}
             slideshowTransitionMs={slideshowConfig.transitionMs}
             navigationDirection={navigationDirectionRef.current}
-            onMouseDown={onMouseDown}
             onDoubleClick={onDoubleClick}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}

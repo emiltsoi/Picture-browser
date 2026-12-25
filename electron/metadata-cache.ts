@@ -36,7 +36,11 @@ async function loadFromDisk(): Promise<void> {
   try {
     const raw = await fs.readFile(getMetadataCachePath(), 'utf-8')
     const serialized = JSON.parse(raw) as SerializedCache
-    for (const [filePath, [size, mtimeMs, width, height]] of Object.entries(serialized)) {
+    for (const filePath in serialized) {
+      if (!Object.prototype.hasOwnProperty.call(serialized, filePath)) {
+        continue
+      }
+      const [size, mtimeMs, width, height] = serialized[filePath]
       // Non-destructive merge: entries written by the current session during
       // the load window are scan-fresh and always win over disk data.
       const key = normaliseCachePath(filePath)
@@ -69,10 +73,14 @@ export function getCachedDimensions(
   size: number,
   mtimeMs: number,
 ): { width: number | null; height: number | null } | null {
-  const entry = entries.get(normaliseCachePath(filePath))
+  const key = normaliseCachePath(filePath)
+  const entry = entries.get(key)
   if (!entry || entry.size !== size || entry.mtimeMs !== mtimeMs) {
     return null
   }
+  // Promote on hit so LRU eviction keeps hot albums.
+  entries.delete(key)
+  entries.set(key, entry)
   return { width: entry.width, height: entry.height }
 }
 
@@ -104,7 +112,7 @@ export function setCachedDimensions(
 
 function scheduleFlush(): void {
   if (flushTimer) {
-    return
+    clearTimeout(flushTimer)
   }
   flushTimer = setTimeout(() => {
     flushTimer = null

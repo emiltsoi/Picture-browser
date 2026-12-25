@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { ImageItem } from '../types'
 
 // Translates between `images` (master list, what `selectedIndex` indexes into)
@@ -24,43 +24,79 @@ export function useImageNavigation(
     [filteredImages],
   )
 
+  // Keep latest lists and lookup maps in a ref so the returned callbacks stay
+  // referentially stable across metadata batches and don't invalidate memoized
+  // thumbnail items in Sidebar.
+  const navRef = useRef({
+    images,
+    filteredImages,
+    imagesIndexByPath,
+    filteredIndexByPath,
+  })
+  useEffect(() => {
+    navRef.current = {
+      images,
+      filteredImages,
+      imagesIndexByPath,
+      filteredIndexByPath,
+    }
+  }, [images, filteredImages, imagesIndexByPath, filteredIndexByPath])
+
   const selectFilteredIndex = useCallback((filteredIndex: number) => {
-    const item = filteredImages[filteredIndex]
+    const {
+      images: currentImages,
+      filteredImages: currentFilteredImages,
+      imagesIndexByPath: currentImagesIndexByPath,
+      filteredIndexByPath: currentFilteredIndexByPath,
+    } = navRef.current
+    const item = currentFilteredImages[filteredIndex]
     if (!item) {
       return
     }
-    const index = imagesIndexByPath.get(item.path)
+    const index = currentImagesIndexByPath.get(item.path)
     if (index !== undefined) {
       setSelectedIndex((current) => {
         // Direction is the sign of the actual visual movement — honest even
         // for shuffle jumps and reverse-order playback. (Setting a ref in an
         // updater is a side effect, but idempotent under StrictMode replays.)
-        const currentFiltered = filteredIndexByPath.get(images[current]?.path ?? '') ?? 0
+        const currentFiltered = currentFilteredIndexByPath.get(currentImages[current]?.path ?? '') ?? 0
         if (filteredIndex !== currentFiltered) {
           directionRef.current = filteredIndex < currentFiltered ? -1 : 1
         }
         return index
       })
     }
-  }, [filteredImages, images, imagesIndexByPath, filteredIndexByPath, setSelectedIndex])
+  }, [setSelectedIndex])
 
   const goToPreviousImage = useCallback(() => {
     directionRef.current = -1
     setSelectedIndex((current) => {
-      const filteredIdx = filteredIndexByPath.get(images[current]?.path ?? '') ?? 0
+      const {
+        images: currentImages,
+        filteredImages: currentFilteredImages,
+        imagesIndexByPath: currentImagesIndexByPath,
+        filteredIndexByPath: currentFilteredIndexByPath,
+      } = navRef.current
+      const filteredIdx = currentFilteredIndexByPath.get(currentImages[current]?.path ?? '') ?? 0
       const prevIdx = Math.max(filteredIdx - 1, 0)
-      return imagesIndexByPath.get(filteredImages[prevIdx]?.path ?? '') ?? current
+      return currentImagesIndexByPath.get(currentFilteredImages[prevIdx]?.path ?? '') ?? current
     })
-  }, [images, filteredImages, imagesIndexByPath, filteredIndexByPath, setSelectedIndex])
+  }, [setSelectedIndex])
 
   const goToNextImage = useCallback(() => {
     directionRef.current = 1
     setSelectedIndex((current) => {
-      const filteredIdx = filteredIndexByPath.get(images[current]?.path ?? '') ?? 0
-      const nextIdx = Math.min(filteredIdx + 1, filteredImages.length - 1)
-      return imagesIndexByPath.get(filteredImages[nextIdx]?.path ?? '') ?? current
+      const {
+        images: currentImages,
+        filteredImages: currentFilteredImages,
+        imagesIndexByPath: currentImagesIndexByPath,
+        filteredIndexByPath: currentFilteredIndexByPath,
+      } = navRef.current
+      const filteredIdx = currentFilteredIndexByPath.get(currentImages[current]?.path ?? '') ?? 0
+      const nextIdx = Math.min(filteredIdx + 1, currentFilteredImages.length - 1)
+      return currentImagesIndexByPath.get(currentFilteredImages[nextIdx]?.path ?? '') ?? current
     })
-  }, [images, filteredImages, imagesIndexByPath, filteredIndexByPath, setSelectedIndex])
+  }, [setSelectedIndex])
 
   return { selectFilteredIndex, goToPreviousImage, goToNextImage, directionRef }
 }

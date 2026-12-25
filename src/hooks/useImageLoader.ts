@@ -1,6 +1,5 @@
 import { useCallback, useState } from 'react'
 import type { ImageItem } from '../types'
-import { getImageFileUrl } from '../utils/urls'
 
 interface UseImageLoaderOptions {
   selectedImage: ImageItem | null
@@ -16,10 +15,6 @@ export function useImageLoader({
   // only fires on CHANGES, so the mount state must be correct on its own.
   const [isImageLoading, setIsImageLoading] = useState(selectedImage !== null)
   const [imageLoadError, setImageLoadError] = useState(false)
-
-  // The pbimg:// protocol streams the file in the main process, so the URL is
-  // derived synchronously — no async resolve step or JS-side URL cache.
-  const selectedImageUrl = selectedImage ? getImageFileUrl(selectedImage.path, selectedImage.modifiedTime, selectedImage.size) : ''
 
   // Keyed on path, not object identity — background dimension fills replace
   // item objects in place, and re-setting isImageLoading for an unchanged src
@@ -51,5 +46,5 @@ export function useImageLoader({
     setImageLoadError(true)
   }, [])
 
-  return { selectedImageUrl, naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError }
+  return { naturalImageSize, isImageLoading, imageLoadError, onImageLoad, onImageError }
 }

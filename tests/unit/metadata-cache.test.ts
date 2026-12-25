@@ -164,6 +164,40 @@ describe('metadata cache', () => {
       expect(getCachedDimensions('/img/0.jpg', 100, 1000)).toBeNull()
       expect(getCachedDimensions('/img/50000.jpg', 100, 1000)).toEqual({ width: 1920, height: 1080 })
     })
+
+    it('promotes entries on cache hit so LRU eviction keeps hot items', () => {
+      for (let i = 0; i < 50000; i++) {
+        setCachedDimensions(`/img/${i}.jpg`, 100, 1000, 1920, 1080)
+      }
+      // Accessing 0 promotes it ahead of 1.
+      expect(getCachedDimensions('/img/0.jpg', 100, 1000)).toEqual({ width: 1920, height: 1080 })
+
+      setCachedDimensions('/img/50000.jpg', 100, 1000, 1920, 1080)
+
+      expect(getCachedDimensions('/img/0.jpg', 100, 1000)).toEqual({ width: 1920, height: 1080 })
+      expect(getCachedDimensions('/img/1.jpg', 100, 1000)).toBeNull()
+    })
+  })
+
+  describe('flush debounce', () => {
+    it('uses trailing debounce so burst writes flush once after settling', async () => {
+      vi.useFakeTimers()
+      try {
+        setCachedDimensions('/img/1.jpg', 100, 1000, 1920, 1080)
+        await vi.advanceTimersByTimeAsync(1500)
+        expect(mockFs.writeFile).not.toHaveBeenCalled()
+
+        setCachedDimensions('/img/2.jpg', 100, 1000, 1920, 1080)
+        await vi.advanceTimersByTimeAsync(1500)
+        // Reset by the second write — still hasn't flushed.
+        expect(mockFs.writeFile).not.toHaveBeenCalled()
+
+        await vi.advanceTimersByTimeAsync(500)
+        expect(mockFs.writeFile).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
   })
 
   describe('load merge', () => {

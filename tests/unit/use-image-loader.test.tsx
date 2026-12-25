@@ -29,12 +29,12 @@ function renderLoader(initial: { selectedImage: ImageItem | null }) {
 }
 
 describe('useImageLoader', () => {
-  it('derives a pbimg URL synchronously', () => {
+  it('starts in loading state when an image is selected', () => {
     const image = makeImage('/a/1.jpg')
     const { result } = renderLoader({ selectedImage: image })
 
-    expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F1.jpg&v=1000&sz=1')
     expect(result.current.isImageLoading).toBe(true)
+    expect('selectedImageUrl' in result.current).toBe(false)
   })
 
   it('clears loading on image load', () => {
@@ -84,7 +84,6 @@ describe('useImageLoader', () => {
 
     expect(result.current.isImageLoading).toBe(true)
     expect(result.current.naturalImageSize).toEqual({ width: 0, height: 0 })
-    expect(result.current.selectedImageUrl).toBe('pbimg://local/?path=%2Fa%2F2.jpg&v=1000&sz=1')
   })
 
   it('a load event right after navigation leaves correct final state', () => {

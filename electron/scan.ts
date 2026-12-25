@@ -3,7 +3,7 @@ import path from 'node:path'
 import { imageSize } from 'image-size'
 import type { ImageItem } from './types.js'
 import { SUPPORTED_EXTENSIONS } from './file-types.js'
-import { getMimeType, mapWithConcurrency } from './utils.js'
+import { getMimeType, mapWithConcurrency, normaliseCachePath } from './utils.js'
 import { getCachedDimensions, initMetadataCache, setCachedDimensions } from './metadata-cache.js'
 
 // Re-exported for callers that imported the pool from here before it moved
@@ -78,6 +78,32 @@ export async function scanDirectory(directoryPath: string) {
 }
 
 const STAT_CONCURRENCY = 128
+const DIMENSIONS_CONCURRENCY = 64
+const RECENT_STATS_MAX = 20000
+
+const recentStats = new Map<string, { size: number; mtimeMs: number }>()
+
+function recordRecentStat(filePath: string, size: number, mtimeMs: number): void {
+  const key = normaliseCachePath(filePath)
+  if (recentStats.has(key)) {
+    recentStats.delete(key)
+  } else if (recentStats.size >= RECENT_STATS_MAX) {
+    const oldest = recentStats.keys().next().value
+    if (oldest !== undefined) {
+      recentStats.delete(oldest)
+    }
+  }
+  recentStats.set(key, { size, mtimeMs })
+}
+
+function consumeRecentStat(filePath: string): { size: number; mtimeMs: number } | undefined {
+  const key = normaliseCachePath(filePath)
+  const stat = recentStats.get(key)
+  if (stat) {
+    recentStats.delete(key)
+  }
+  return stat
+}
 
 export interface MetadataResult {
   path: string
@@ -100,6 +126,9 @@ export async function loadMetadata(paths: string[]): Promise<MetadataResult[]> {
     try {
       const stats = await fs.stat(filePath)
       const cached = getCachedDimensions(filePath, stats.size, stats.mtimeMs)
+      if (!cached) {
+        recordRecentStat(filePath, stats.size, stats.mtimeMs)
+      }
       const extension = path.extname(filePath).toLowerCase()
       return {
         path: filePath,
@@ -126,23 +155,25 @@ export interface ImageDimensionsResult {
 
 // Header-only dimension reads for cache misses. Results are written into the
 // persistent metadata cache so this cost is paid exactly once per file, ever.
-// image-size's internal queue caps fs concurrency at 100, so callers can send
-// large lists.
+// Bounded concurrency avoids exhausting file descriptors on large lists.
 export async function loadImageDimensions(paths: string[]): Promise<ImageDimensionsResult[]> {
   await initMetadataCache()
 
-  return Promise.all(
-    paths.map(async (filePath) => {
-      const { width, height } = await getImageDimensions(filePath)
-      try {
-        const stats = await fs.stat(filePath)
-        if (width !== null && height !== null) {
+  return mapWithConcurrency(paths, DIMENSIONS_CONCURRENCY, async (filePath) => {
+    const { width, height } = await getImageDimensions(filePath)
+    if (width !== null && height !== null) {
+      const recent = consumeRecentStat(filePath)
+      if (recent) {
+        setCachedDimensions(filePath, recent.size, recent.mtimeMs, width, height)
+      } else {
+        try {
+          const stats = await fs.stat(filePath)
           setCachedDimensions(filePath, stats.size, stats.mtimeMs, width, height)
+        } catch {
+          // Stat failure only means this read won't be cached — still return it.
         }
-      } catch {
-        // Stat failure only means this read won't be cached — still return it.
       }
-      return { path: filePath, width, height }
-    })
-  )
+    }
+    return { path: filePath, width, height }
+  })
 }

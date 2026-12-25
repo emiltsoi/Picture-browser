@@ -1,13 +1,11 @@
 import { app, nativeImage } from 'electron'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import crypto from 'node:crypto'
-import { writeFileAtomic } from './fs-utils.js'
-import { normaliseCachePath } from './utils.js'
+import { getContentCacheKey, readCachedFile, writeCachedFile } from './disk-cache.js'
+import { mapWithConcurrency, normaliseCachePath } from './utils.js'
 import {
   THUMBNAIL_CANONICAL_HEIGHT,
   THUMBNAIL_CANONICAL_WIDTH,
-  getThumbnailCacheKey,
   writeCachedThumbnail,
 } from './thumbnail-cache.js'
 
@@ -27,36 +25,15 @@ export function getPreviewCacheDir(): string {
 // Keyed by identity of file content only — the output size is canonical,
 // so unlike thumbnails there is one cache entry per file, ever.
 export function getPreviewCacheKey(filePath: string, mtime: number, size: number): string {
-  return crypto.createHash('sha256').update(`${normaliseCachePath(filePath)}|${mtime}|${size}`).digest('hex')
+  return getContentCacheKey(filePath, mtime, size)
 }
 
-export async function readCachedPreview(cacheKey: string): Promise<Buffer | null> {
-  try {
-    const cachePath = path.join(getPreviewCacheDir(), `${cacheKey}.jpg`)
-    const data = await fs.readFile(cachePath)
-    if (data.length === 0) {
-      // A zero-length entry is never a valid JPEG — treat it as a miss and
-      // clear it so the next read doesn't pay for the validation again.
-      void fs.unlink(cachePath).catch(() => {})
-      return null
-    }
-    return data
-  } catch {
-    return null
-  }
+export function readCachedPreview(cacheKey: string): Promise<Buffer | null> {
+  return readCachedFile(getPreviewCacheDir(), cacheKey)
 }
 
-export async function writeCachedPreview(cacheKey: string, jpeg: Buffer): Promise<void> {
-  if (jpeg.length === 0) {
-    return // An empty payload is never a valid cache entry.
-  }
-  try {
-    const cacheDir = getPreviewCacheDir()
-    await fs.mkdir(cacheDir, { recursive: true })
-    await writeFileAtomic(path.join(cacheDir, `${cacheKey}.jpg`), jpeg)
-  } catch (error) {
-    console.error('Failed to cache preview:', error)
-  }
+export function writeCachedPreview(cacheKey: string, jpeg: Buffer): Promise<void> {
+  return writeCachedFile(getPreviewCacheDir(), cacheKey, jpeg, 'preview')
 }
 
 // Unlike thumbnails (small, ~15KB), previews run ~800KB each — an unbounded
@@ -75,16 +52,23 @@ export async function cleanupPreviewCache(maxBytes = PREVIEW_CACHE_MAX_BYTES): P
     return // Cache directory may not exist yet.
   }
 
-  const files: Array<{ path: string; mtimeMs: number; size: number }> = []
-  let totalBytes = 0
-  for (const entry of entries) {
+  const statResults = await mapWithConcurrency(entries, 32, async (entry) => {
     try {
       const entryPath = path.join(cacheDir, entry)
       const stats = await fs.stat(entryPath)
-      files.push({ path: entryPath, mtimeMs: stats.mtimeMs, size: stats.size })
-      totalBytes += stats.size
+      return { path: entryPath, mtimeMs: stats.mtimeMs, size: stats.size }
     } catch {
       // Entry vanished or is unreadable — skip it.
+      return null
+    }
+  })
+
+  const files: Array<{ path: string; mtimeMs: number; size: number }> = []
+  let totalBytes = 0
+  for (const file of statResults) {
+    if (file) {
+      files.push(file)
+      totalBytes += file.size
     }
   }
 
@@ -94,17 +78,22 @@ export async function cleanupPreviewCache(maxBytes = PREVIEW_CACHE_MAX_BYTES): P
 
   // Oldest first: evict until the cache fits the budget.
   files.sort((a, b) => a.mtimeMs - b.mtimeMs)
+  const toDelete: Array<{ path: string; mtimeMs: number; size: number }> = []
   for (const file of files) {
     if (totalBytes <= maxBytes) {
       break
     }
+    toDelete.push(file)
+    totalBytes -= file.size
+  }
+
+  await mapWithConcurrency(toDelete, 32, async (file) => {
     try {
       await fs.unlink(file.path)
-      totalBytes -= file.size
     } catch {
       // Already gone — fine.
     }
-  }
+  })
 }
 
 // Cache read keyed by scan-observed content identity rather than live file
@@ -128,19 +117,6 @@ export async function hasPreviewByIdentity(filePath: string, mtime: number, size
   }
 }
 
-// Reads the cached preview only when it is valid for the file's current
-// content — the cheap fast path (a stat plus a small read, no decoding).
-// Null means either no valid cache entry exists or the file is unreadable.
-export async function readValidPreview(filePath: string): Promise<Buffer | null> {
-  let stats
-  try {
-    stats = await fs.stat(filePath)
-  } catch {
-    return null
-  }
-  return readCachedPreview(getPreviewCacheKey(filePath, stats.mtimeMs, stats.size))
-}
-
 // Concurrent requests for the same file (typically a neighbor prefetch still
 // in flight when the user navigates onto it) share one generation instead of
 // decoding twice.
@@ -151,14 +127,15 @@ const inflightGenerations = new Map<string, Promise<Buffer | null>>()
 // streaming the original. Box scaling in createThumbnailFromPath preserves
 // aspect ratio, so passing a square box puts PREVIEW_LONG_EDGE on the long edge.
 export function getPreviewJpeg(filePath: string): Promise<Buffer | null> {
-  const inflight = inflightGenerations.get(filePath)
+  const key = normaliseCachePath(filePath)
+  const inflight = inflightGenerations.get(key)
   if (inflight) {
     return inflight
   }
   const generation = generatePreviewJpeg(filePath).finally(() => {
-    inflightGenerations.delete(filePath)
+    inflightGenerations.delete(key)
   })
-  inflightGenerations.set(filePath, generation)
+  inflightGenerations.set(key, generation)
   return generation
 }
 
@@ -203,7 +180,7 @@ async function generatePreviewJpeg(filePath: string): Promise<Buffer | null> {
           quality: 'good',
         })
         if (!thumbnail.isEmpty()) {
-          void writeCachedThumbnail(getThumbnailCacheKey(filePath, stats.mtimeMs, stats.size), thumbnail.toJPEG(80))
+          void writeCachedThumbnail(cacheKey, thumbnail.toJPEG(80))
         }
       }
     } catch {

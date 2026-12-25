@@ -13,17 +13,7 @@ export const SUPPORTED_EXTENSIONS: Set<string> = new Set([
 ])
 
 // Extension names without dots, for the open-file dialog filter.
-export const IMAGE_PICKER_EXTENSIONS: string[] = [
-  'jpg',
-  'jpeg',
-  'png',
-  'gif',
-  'webp',
-  'bmp',
-  'svg',
-  'tif',
-  'tiff',
-]
+export const IMAGE_PICKER_EXTENSIONS: string[] = Array.from(SUPPORTED_EXTENSIONS, (ext) => ext.slice(1))
 
 export function isImageFile(filePath: string): boolean {
   const ext = path.extname(filePath).toLowerCase()

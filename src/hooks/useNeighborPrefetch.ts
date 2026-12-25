@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import type { FitMode, ImageItem } from '../types'
 import { getDisplayUrl } from '../utils/display'
 
@@ -9,6 +9,9 @@ const PRELOAD_RANGE = 2
 // would therefore run alongside the displayed image with no lane cap. Capping
 // here bounds that bypass without changing the URL the viewer will request.
 const MAX_IN_FLIGHT = 4
+// Bound the tracked URL set so long browsing sessions inside huge folders
+// cannot grow the Set without limit.
+const MAX_TRACKED_URLS = 64
 
 // The prefetch MUST request the byte-identical URL the viewer will display:
 // Chromium's memory cache keys on the full URL, so prefetching the preview
@@ -54,26 +57,55 @@ export function useNeighborPrefetch(
   // whole session.
   const preloadedUrlsRef = useRef<Set<string>>(new Set())
   const inFlightRef = useRef(0)
+  const mountedRef = useRef(true)
+  const paramsRef = useRef({
+    filteredImages,
+    displaySelectedIndex,
+    fitMode,
+    customZoomPercent,
+    stageRef,
+  })
 
   useEffect(() => {
-    preloadedUrlsRef.current.clear()
-  }, [folderKey])
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
-  useEffect(() => {
+  const runPrefetch = useCallback(() => {
+    const {
+      filteredImages: images,
+      displaySelectedIndex: selectedIndex,
+      fitMode: mode,
+      customZoomPercent: zoom,
+      stageRef: stage,
+    } = paramsRef.current
+    const tracked = preloadedUrlsRef.current
+
     for (let i = 1; i <= PRELOAD_RANGE; i++) {
-      for (const index of [displaySelectedIndex + i, displaySelectedIndex - i]) {
-        const image = filteredImages[index]
+      for (const index of [selectedIndex + i, selectedIndex - i]) {
+        const image = images[index]
         if (!image) {
           continue
         }
-        const url = getPreloadUrl(image, fitMode, customZoomPercent, stageRef)
-        if (preloadedUrlsRef.current.has(url)) {
+        const url = getPreloadUrl(image, mode, zoom, stage)
+        if (tracked.has(url)) {
+          // Refresh insertion order so eviction stays LRU.
+          tracked.delete(url)
+          tracked.add(url)
           continue
         }
         if (inFlightRef.current >= MAX_IN_FLIGHT) {
           continue
         }
-        preloadedUrlsRef.current.add(url)
+        if (tracked.size >= MAX_TRACKED_URLS) {
+          const oldest = tracked.values().next().value
+          if (oldest !== undefined) {
+            tracked.delete(oldest)
+          }
+        }
+        tracked.add(url)
         inFlightRef.current++
         const img = new Image()
         img.src = url
@@ -82,8 +114,26 @@ export function useNeighborPrefetch(
           .catch(() => {})
           .finally(() => {
             inFlightRef.current--
+            if (mountedRef.current) {
+              runPrefetch()
+            }
           })
       }
     }
-  }, [filteredImages, displaySelectedIndex, fitMode, customZoomPercent, stageRef, folderKey])
+  }, [])
+
+  useEffect(() => {
+    preloadedUrlsRef.current.clear()
+  }, [folderKey])
+
+  useEffect(() => {
+    paramsRef.current = {
+      filteredImages,
+      displaySelectedIndex,
+      fitMode,
+      customZoomPercent,
+      stageRef,
+    }
+    runPrefetch()
+  }, [filteredImages, displaySelectedIndex, fitMode, customZoomPercent, stageRef, folderKey, runPrefetch])
 }

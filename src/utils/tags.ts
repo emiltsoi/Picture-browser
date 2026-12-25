@@ -13,5 +13,13 @@ export function getTagEntry(
   if (!images) {
     return undefined
   }
-  return images[fileName] ?? images[fileName.replace(/\.[^/.]+$/, '')]
+  const exact = images[fileName]
+  if (exact) {
+    return exact
+  }
+  const dotIndex = fileName.lastIndexOf('.')
+  if (dotIndex > 0) {
+    return images[fileName.slice(0, dotIndex)]
+  }
+  return undefined
 }

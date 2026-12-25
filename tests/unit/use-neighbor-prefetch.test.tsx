@@ -175,4 +175,125 @@ describe('useNeighborPrefetch', () => {
       restore()
     }
   })
+
+  it('resumes skipped prefetches once an in-flight decode completes', async () => {
+    const srcs: string[] = []
+    const resolvers: Array<() => void> = []
+    const Original = window.Image
+    class DeferredImage {
+      #src = ''
+      set src(value: string) {
+        this.#src = value
+        srcs.push(value)
+      }
+      get src() {
+        return this.#src
+      }
+      decode() {
+        return new Promise<void>((resolve) => {
+          resolvers.push(resolve)
+        })
+      }
+    }
+    window.Image = DeferredImage as unknown as typeof Image
+    try {
+      const images = Array.from({ length: 10 }, (_, i) => makeImage(`/a/${i}.jpg`, 6000))
+      const { rerender } = renderHook(
+        ({ index }: { index: number }) => useNeighborPrefetch(images, index, 'fit-screen', 100, noStage, '/a'),
+        { initialProps: { index: 0 } },
+      )
+      for (let index = 1; index <= 5; index++) {
+        rerender({ index })
+      }
+      // Cap holds at 4 in flight while nothing has settled.
+      expect(srcs.length).toBe(4)
+
+      // Settling one decode frees a slot and automatically starts the next neighbor.
+      await act(async () => {
+        resolvers[0]()
+      })
+      expect(srcs.length).toBe(5)
+    } finally {
+      window.Image = Original
+    }
+  })
+
+  it('does not schedule continuation prefetches after unmount', async () => {
+    const srcs: string[] = []
+    const resolvers: Array<() => void> = []
+    const Original = window.Image
+    class DeferredImage {
+      #src = ''
+      set src(value: string) {
+        this.#src = value
+        srcs.push(value)
+      }
+      get src() {
+        return this.#src
+      }
+      decode() {
+        return new Promise<void>((resolve) => {
+          resolvers.push(resolve)
+        })
+      }
+    }
+    window.Image = DeferredImage as unknown as typeof Image
+    try {
+      const images = Array.from({ length: 10 }, (_, i) => makeImage(`/a/${i}.jpg`, 6000))
+      const { rerender, unmount } = renderHook(
+        ({ index }: { index: number }) => useNeighborPrefetch(images, index, 'fit-screen', 100, noStage, '/a'),
+        { initialProps: { index: 0 } },
+      )
+      for (let index = 1; index <= 5; index++) {
+        rerender({ index })
+      }
+      expect(srcs.length).toBe(4)
+
+      unmount()
+      await act(async () => {
+        resolvers.forEach((resolve) => resolve())
+      })
+      expect(srcs.length).toBe(4)
+    } finally {
+      window.Image = Original
+    }
+  })
+
+  it('evicts the least recently used tracked URL once over 64 entries', async () => {
+    const restore = installImageSpy()
+    try {
+      const images = Array.from({ length: 70 }, (_, i) => makeImage(`/a/${i}.jpg`, 6000))
+      const { rerender } = renderHook(
+        ({ index }: { index: number }) => useNeighborPrefetch(images, index, 'fit-screen', 100, noStage, '/a'),
+        { initialProps: { index: 0 } },
+      )
+
+      // Walk through all 70 images so more than 64 unique URLs are tracked.
+      for (let index = 1; index < 70; index++) {
+        await act(async () => {
+          rerender({ index })
+        })
+      }
+
+      const srcs = collectSrcs()
+      const recentUrl = getPreloadUrl(images[68], 'fit-screen', 100, noStage)
+      const evictedUrl = getPreloadUrl(images[1], 'fit-screen', 100, noStage)
+      const countBeforeRecent = srcs.filter((s) => s === recentUrl).length
+      const countBeforeEvicted = srcs.filter((s) => s === evictedUrl).length
+
+      // Visiting near index 69 should not re-prefetch the still-tracked recent URL.
+      await act(async () => {
+        rerender({ index: 69 })
+      })
+      expect(srcs.filter((s) => s === recentUrl).length).toBe(countBeforeRecent)
+
+      // Visiting index 0 should re-prefetch index 1 because it was evicted.
+      await act(async () => {
+        rerender({ index: 0 })
+      })
+      expect(srcs.filter((s) => s === evictedUrl).length).toBe(countBeforeEvicted + 1)
+    } finally {
+      restore()
+    }
+  })
 })

@@ -1,11 +1,11 @@
-import type { FitMode, ImageItem, SlideshowTransition, TagIndex } from '../types'
-import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
-import { useState, useEffect, useRef, useMemo } from 'react'
+import type { FitMode, ImageItem, SlideshowTransition as SlideshowTransitionType, TagIndex } from '../types'
+import type { PointerEvent as ReactPointerEvent } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { formatFileSize, formatResolution, formatDate } from '../utils/format'
 import { getRenderedImageSize } from '../utils/zoom'
 import { getDisplayUrl, isPreviewToOriginalUpgrade } from '../utils/display'
-import { getSlideTransform } from '../utils/slideshow'
 import { getTagEntry } from '../utils/tags'
+import SlideshowTransition from './SlideshowTransition'
 
 interface ViewerProps {
   selectedImage: ImageItem | null
@@ -17,10 +17,9 @@ interface ViewerProps {
   isImageLoading: boolean
   imageLoadError: boolean
   isSlideshowPlaying: boolean
-  slideshowTransition: SlideshowTransition
+  slideshowTransition: SlideshowTransitionType
   slideshowTransitionMs: number
   navigationDirection: 1 | -1
-  onMouseDown: (event: ReactMouseEvent<HTMLDivElement>) => void
   onDoubleClick: () => void
   onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void
   onPointerMove: (event: ReactPointerEvent<HTMLDivElement>) => void
@@ -52,6 +51,27 @@ function getViewerClassName(fitMode: FitMode) {
   }
 }
 
+// Phase A streams images with placeholder v=0&sz=0 before Phase B metadata
+// arrives with the real mtime/size. Keep the existing pbprev: URL when only
+// those placeholders hydrate so Chromium does not re-fetch/re-decode the exact
+// same preview. Genuine modifications (where neither v nor sz is 0) still swap.
+function isSamePreviewMetadataHydration(currentUrl: string, nextUrl: string): boolean {
+  if (!currentUrl.startsWith('pbprev:') || !nextUrl.startsWith('pbprev:')) {
+    return false
+  }
+  try {
+    const current = new URL(currentUrl)
+    const next = new URL(nextUrl)
+    const currentPath = current.searchParams.get('path')
+    if (!currentPath || currentPath !== next.searchParams.get('path')) {
+      return false
+    }
+    return current.searchParams.get('v') === '0' && current.searchParams.get('sz') === '0'
+  } catch {
+    return false
+  }
+}
+
 export default function Viewer({
   selectedImage,
   fitMode,
@@ -65,7 +85,6 @@ export default function Viewer({
   slideshowTransition,
   slideshowTransitionMs,
   navigationDirection,
-  onMouseDown,
   onDoubleClick,
   onPointerDown,
   onPointerMove,
@@ -98,11 +117,29 @@ export default function Viewer({
   // entire stream+decode of a file 10x larger. Anything else (navigation,
   // zooming back out) swaps immediately; previews make that cheap.
   const [renderedUrl, setRenderedUrl] = useState(displayUrl)
+  const hydratedFromRef = useRef<{ renderedUrl: string; hydratedDisplayUrl: string } | null>(null)
   useEffect(() => {
     if (displayUrl === renderedUrl) {
       return
     }
+    if (isSamePreviewMetadataHydration(renderedUrl, displayUrl)) {
+      const prevHydration = hydratedFromRef.current
+      if (
+        prevHydration === null ||
+        prevHydration.renderedUrl !== renderedUrl ||
+        prevHydration.hydratedDisplayUrl === displayUrl
+      ) {
+        hydratedFromRef.current = { renderedUrl, hydratedDisplayUrl: displayUrl }
+        return
+      }
+      // A subsequent file modification after initial Phase A→B hydration
+      // must swap to the newer preview URL rather than staying pinned on v=0.
+      hydratedFromRef.current = null
+      setRenderedUrl(displayUrl)
+      return
+    }
     if (!isPreviewToOriginalUpgrade(renderedUrl, displayUrl)) {
+      hydratedFromRef.current = null
       setRenderedUrl(displayUrl)
       return
     }
@@ -113,41 +150,38 @@ export default function Viewer({
     // soft-locking the viewer on a stale preview.
     preloader.onload = preloader.onerror = () => {
       if (!cancelled) {
+        hydratedFromRef.current = null
         setRenderedUrl(target)
       }
     }
     preloader.src = target
     return () => {
       cancelled = true
+      preloader.onload = preloader.onerror = null
+      preloader.src = ''
     }
   }, [displayUrl, renderedUrl])
 
-  // `animating` is false on the first frame of a transition (images mount in
-  // their START state) then flipped to true on the next frame so CSS animates
-  // to the END state.
-  const [animating, setAnimating] = useState(false)
-  // Natural size of the outgoing image, captured when a transition begins so
-  // the outgoing image keeps its own aspect ratio instead of the incoming one.
-  const [prevNaturalSize, setPrevNaturalSize] = useState(naturalImageSize)
-  const prevImageUrlRef = useRef(displayUrl)
   // The parent resets naturalImageSize to {0,0} while the next image loads, so
-  // keep the last NON-ZERO size to size transition images correctly.
-  const lastNaturalSizeRef = useRef(naturalImageSize)
-
+  // keep the last NON-ZERO size in state to size skeleton placeholders and
+  // transition images cleanly without reading refs during render.
+  const [lastNaturalSize, setLastNaturalSize] = useState(naturalImageSize)
   useEffect(() => {
     if (naturalImageSize.width > 0 && naturalImageSize.height > 0) {
-      lastNaturalSizeRef.current = naturalImageSize
+      setLastNaturalSize((prev) =>
+        prev.width === naturalImageSize.width && prev.height === naturalImageSize.height
+          ? prev
+          : naturalImageSize,
+      )
     }
   }, [naturalImageSize])
 
-  // Update ref when URL changes outside of slideshow
-  useEffect(() => {
-    if (!isSlideshowPlaying || slideshowTransition === 'none') {
-      prevImageUrlRef.current = displayUrl
-      setPrevNaturalSize(lastNaturalSizeRef.current)
-    }
-  }, [displayUrl, isSlideshowPlaying, slideshowTransition, naturalImageSize])
+  const effectiveNaturalSize =
+    naturalImageSize.width > 0 && naturalImageSize.height > 0
+      ? naturalImageSize
+      : lastNaturalSize
 
+  const hasSelectedImage = selectedImage !== null
   useEffect(() => {
     const stage = viewerStageRef.current
     if (!stage) return
@@ -162,28 +196,8 @@ export default function Viewer({
     const observer = new ResizeObserver(update)
     observer.observe(stage)
     return () => observer.disconnect()
-  }, [viewerStageRef, selectedImage])
+  }, [viewerStageRef, hasSelectedImage])
 
-  useEffect(() => {
-    if (isSlideshowPlaying && slideshowTransition !== 'none' && displayUrl !== prevImageUrlRef.current) {
-      // Start transition. naturalImageSize has just been reset to {0,0} for the
-      // incoming image, so use the last non-zero size (the OLD image) for the
-      // outgoing image. Mount in the START state, then flip to END next frame.
-      setPrevNaturalSize(lastNaturalSizeRef.current)
-      setAnimating(false)
-      const raf = requestAnimationFrame(() => {
-        requestAnimationFrame(() => setAnimating(true))
-      })
-      const timer = setTimeout(() => {
-        prevImageUrlRef.current = displayUrl
-        setAnimating(false)
-      }, slideshowTransitionMs)
-      return () => {
-        cancelAnimationFrame(raf)
-        clearTimeout(timer)
-      }
-    }
-  }, [displayUrl, isSlideshowPlaying, slideshowTransition, slideshowTransitionMs])
   const viewerClassName = `${getViewerClassName(fitMode)}${isPictureMode ? ' viewer-image-picture-mode' : ''}`
   const viewerStageClassName = `viewer-stage viewer-stage-${fitMode}${isPictureMode ? ' viewer-stage-picture-mode' : ''}`
   const viewerCanvasClassName = `viewer-canvas viewer-canvas-${fitMode}${isPictureMode ? ' viewer-canvas-picture-mode' : ''}`
@@ -212,6 +226,18 @@ export default function Viewer({
       transform: `translate(${picturePan.x}px, ${picturePan.y}px)`,
     }
   }, [isPictureMode, viewerImageStyle, naturalImageSize, fitMode, customZoomPercent, picturePan])
+
+  const skeletonSize = useMemo(
+    () => (isImageLoading ? getRenderedImageSize(effectiveNaturalSize, fitMode, customZoomPercent, stageSize) : null),
+    [isImageLoading, effectiveNaturalSize, fitMode, customZoomPercent, stageSize],
+  )
+
+  const selectedImageTags = useMemo(() => {
+    if (!tagIndex || !selectedImage) {
+      return []
+    }
+    return getTagEntry(tagIndex.images, selectedImage.name)?.tags ?? []
+  }, [tagIndex, selectedImage])
 
   if (!selectedImage) {
     return (
@@ -257,74 +283,20 @@ export default function Viewer({
     )
   }
 
-  const transitionStyle = isSlideshowPlaying && slideshowTransition !== 'none'
-    ? {
-        transition: `opacity ${slideshowTransitionMs}ms ease-in-out, transform ${slideshowTransitionMs}ms ease-in-out`,
-        willChange: 'opacity, transform' as const,
-      }
-    : {}
-
-  // Outgoing image opacity for crossfade: starts at 1, animates to 0.
-  const crossfadeStyle = slideshowTransition === 'crossfade'
-    ? { opacity: animating ? 0 : 1 }
-    : { opacity: 1 }
-
-  // Center absolute positioned images during transitions
-  const absoluteCenterStyle = {
-    position: 'absolute' as const,
-    top: '50%',
-    left: '50%',
-  }
-
-  // Combine centering with slide transition.
-  // Incoming (isEntering): starts off-screen right, ends centered.
-  // Outgoing: starts centered, ends off-screen left.
-  const slideTransformFor = (isEntering: boolean) =>
-    slideshowTransition === 'slide'
-      ? getSlideTransform(navigationDirection, isEntering, animating)
-      : 'translate(-50%, -50%)'
-
-  // For transitions, size each image from its OWN natural size so outgoing and
-  // incoming images (which may have different aspect ratios) are not distorted.
-  const getTransitionImageStyle = (isEntering: boolean) => {
-    // Incoming uses the live size once loaded; until then fall back to the last
-    // known size so it never balloons to the natural/full size.
-    const incomingSize = naturalImageSize.width > 0 ? naturalImageSize : lastNaturalSizeRef.current
-    const sizeToUse = isEntering ? incomingSize : prevNaturalSize
-    // Size from the measured stage so the transition image matches the size the
-    // image is displayed at (respecting current zoom/fit), not the window.
-    const rendered = getRenderedImageSize(sizeToUse, fitMode, customZoomPercent, stageSize)
-    const slideTransform = slideTransformFor(isEntering)
-
-    const baseStyle: Record<string, string> = { ...absoluteCenterStyle }
-
-    if (rendered.width > 0 && rendered.height > 0) {
-      baseStyle.width = `${Math.round(rendered.width)}px`
-      baseStyle.height = `${Math.round(rendered.height)}px`
-      baseStyle.maxWidth = 'none'
-      baseStyle.maxHeight = 'none'
-    }
-
-    const panTransform = isPictureMode
-      ? `translate(${picturePan.x}px, ${picturePan.y}px)`
-      : undefined
-
-    return {
-      ...baseStyle,
-      transform: panTransform ? `${panTransform} ${slideTransform}` : slideTransform,
-    }
-  }
-
-  // During transitions, use the base class (no fit-mode sizing) since we set
-  // explicit per-image pixel dimensions above.
-  const transitionImageClassName = `viewer-image${isPictureMode ? ' viewer-image-picture-mode' : ''}`
+  // renderedUrl initializes empty: useState captures it on the very first
+  // mount, when nothing is selected yet. Fall back to the live displayUrl so
+  // the img never commits an empty src; the hot-swap hold still wins whenever
+  // renderedUrl is real.
+  const stableUrl = isSamePreviewMetadataHydration(renderedUrl, displayUrl)
+    ? renderedUrl
+    : (renderedUrl || displayUrl)
+  const useSlideshowTransition = isSlideshowPlaying && slideshowTransition !== 'none'
 
   return (
     <>
       <div
         ref={viewerStageRef}
         className={viewerStageClassName}
-        onMouseDown={onMouseDown}
         onDoubleClick={onDoubleClick}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -335,31 +307,27 @@ export default function Viewer({
         aria-live="polite"
       >
         <div className={viewerCanvasClassName}>
-          {isSlideshowPlaying && slideshowTransition !== 'none' && prevImageUrlRef.current && prevImageUrlRef.current !== displayUrl ? (
-            <>
-              {/* Incoming image underneath, always fully visible (the destination). */}
-              <img
-                ref={viewerImageRef}
-                className={transitionImageClassName}
-                style={{ ...getTransitionImageStyle(true), ...transitionStyle, opacity: 1 }}
-                src={displayUrl}
-                alt={selectedImage.name}
-                draggable={false}
-                decoding="async"
-                onLoad={onImageLoad}
-                onError={onImageError}
-                onDragStart={(event) => event.preventDefault()}
-              />
-              {/* Outgoing image on top: fades out (crossfade) or slides out (slide). */}
-              <img
-                className={transitionImageClassName}
-                style={{ ...getTransitionImageStyle(false), ...transitionStyle, ...crossfadeStyle }}
-                src={prevImageUrlRef.current}
-                alt={selectedImage.name}
-                draggable={false}
-                decoding="async"
-              />
-            </>
+          {useSlideshowTransition ? (
+            <SlideshowTransition
+              displayUrl={isSamePreviewMetadataHydration(renderedUrl, displayUrl) ? renderedUrl : displayUrl}
+              alt={selectedImage.name}
+              fitMode={fitMode}
+              customZoomPercent={customZoomPercent}
+              isPictureMode={isPictureMode}
+              picturePan={picturePan}
+              naturalImageSize={naturalImageSize}
+              lastKnownNaturalSize={effectiveNaturalSize}
+              stageSize={stageSize}
+              slideshowTransition={slideshowTransition}
+              slideshowTransitionMs={slideshowTransitionMs}
+              navigationDirection={navigationDirection}
+              imageLoadError={imageLoadError}
+              viewerClassName={viewerClassName}
+              pictureModeImageStyle={pictureModeImageStyle}
+              viewerImageRef={viewerImageRef}
+              onImageLoad={onImageLoad}
+              onImageError={onImageError}
+            />
           ) : imageLoadError ? (
             <div className="viewer-error" role="alert">
               <p>Unable to display this image.</p>
@@ -370,14 +338,7 @@ export default function Viewer({
               ref={viewerImageRef}
               className={viewerClassName}
               style={pictureModeImageStyle}
-              // renderedUrl initializes empty: useState captures it on the
-              // very first mount, when nothing is selected yet. Rendering
-              // that empty string as src makes the img fire a spurious
-              // error event — which, since the error now surfaces as viewer
-              // state, permanently poisoned the viewer before the correction
-              // effect could ever run. Fall back to the live URL; the
-              // hot-swap hold still wins whenever renderedUrl is real.
-              src={renderedUrl || displayUrl}
+              src={stableUrl}
               alt={selectedImage.name}
               draggable={false}
               decoding="async"
@@ -388,19 +349,16 @@ export default function Viewer({
           )}
           {isImageLoading ? (
             <>
-              {(() => {
-                const skeletonSize = getRenderedImageSize(lastNaturalSizeRef.current, fitMode, customZoomPercent, stageSize)
-                return skeletonSize.width > 0 && skeletonSize.height > 0 ? (
-                  <div
-                    className="skeleton-placeholder"
-                    style={{
-                      width: `${Math.round(skeletonSize.width)}px`,
-                      height: `${Math.round(skeletonSize.height)}px`,
-                    }}
-                    aria-hidden="true"
-                  />
-                ) : null
-              })()}
+              {skeletonSize && skeletonSize.width > 0 && skeletonSize.height > 0 ? (
+                <div
+                  className="skeleton-placeholder"
+                  style={{
+                    width: `${Math.round(skeletonSize.width)}px`,
+                    height: `${Math.round(skeletonSize.height)}px`,
+                  }}
+                  aria-hidden="true"
+                />
+              ) : null}
               <div className="viewer-loading">
                 <div className="viewer-loading-spinner" />
               </div>
@@ -421,20 +379,15 @@ export default function Viewer({
         <div>{formatFileSize(selectedImage.size)}</div>
         <div>{formatDate(selectedImage.modifiedTime)}</div>
         <div>{selectedImage.isAnimated ? 'Animated' : 'Static'}</div>
-        {tagIndex && (() => {
-          const tagEntry = getTagEntry(tagIndex.images, selectedImage.name)
-          const tags = tagEntry?.tags ?? []
-          if (tags.length === 0) return null
-          return (
-            <div className="viewer-tags">
-              {tags.map((tag) => (
-                <span key={tag} className="viewer-tag">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )
-        })()}
+        {selectedImageTags.length > 0 ? (
+          <div className="viewer-tags">
+            {selectedImageTags.map((tag) => (
+              <span key={tag} className="viewer-tag">
+                {tag}
+              </span>
+            ))}
+          </div>
+        ) : null}
       </div>
     </>
   )

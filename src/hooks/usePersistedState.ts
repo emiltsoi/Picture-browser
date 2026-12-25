@@ -5,11 +5,19 @@ import { useEffect, useState } from 'react'
 // localStorage already persists per-user in the app data folder. Values are
 // JSON-encoded; anything unparseable falls back to the default rather than
 // breaking the app over a corrupt preference.
-export function usePersistedState<T>(key: string, defaultValue: T): [T, React.Dispatch<React.SetStateAction<T>>] {
+export function usePersistedState<T>(
+  key: string,
+  defaultValue: T,
+  deserialize?: (raw: unknown) => T,
+): [T, React.Dispatch<React.SetStateAction<T>>] {
   const [value, setValue] = useState<T>(() => {
     try {
       const stored = localStorage.getItem(key)
-      return stored !== null ? (JSON.parse(stored) as T) : defaultValue
+      if (stored === null) {
+        return defaultValue
+      }
+      const parsed: unknown = JSON.parse(stored)
+      return deserialize ? deserialize(parsed) : (parsed as T)
     } catch {
       return defaultValue
     }
