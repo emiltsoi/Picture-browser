@@ -1,6 +1,6 @@
 # Picture Browser
 
-![Version](https://img.shields.io/badge/version-1.4.3-blue)
+![Version](https://img.shields.io/badge/version-1.4.7-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 Picture Browser is a fast desktop image viewer built with Electron, React, TypeScript, and Vite. It is designed for quick browsing of large local folders and Windows network shares, with disk-cached previews, background warming, thumbnail navigation, fullscreen viewing, and precise zoom/pan control.
@@ -17,14 +17,15 @@ Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Pic
 **Performance**
 
 - Screen-size preview cache: 2560px renditions decode ~6x cheaper than full-resolution originals; originals are used automatically for animated images, SVG, actual-size view, and deep zoom
-- Neighbor prefetching plus idle-time background warming — albums become fast while you browse
-- Zero-roundtrip serving: cached images display without touching the source filesystem, which matters on network drives where every stat is a network roundtrip
-- On-disk thumbnail and metadata caches for instant repeat browsing
-- Priority-aware decode scheduling: the image you're looking at preempts background work
+- Neighbor prefetching (bounded LRU with automatic slot resumption) plus bounded-horizon background warming — albums become fast while you browse without stalling on huge folders
+- Zero-roundtrip, zero-copy cache serving: disk-cached images serve straight from local disk without waiting behind CPU decode lanes or touching the source filesystem
+- On-disk thumbnail, preview, and LRU metadata caches with deferred startup cleanup and parallel eviction
+- Priority-aware O(1) decode scheduling: the image you're looking at preempts background work
+- Range-gated virtualized filmstrip scrolling and `requestAnimationFrame`-driven picture-mode panning
 
 **Browsing**
 
-- Browse local folders and Windows network share paths (`\\server\share\photos`)
+- Browse local folders and Windows network share paths (`\\server\share\photos`) with live folder watching
 - Drag and drop a folder or image anywhere to open it
 - Open a single picture and automatically browse the rest of its folder
 - Thumbnail sidebar with virtualization, auto-scroll to the selection, and live metadata streaming
@@ -36,14 +37,14 @@ Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Pic
 
 - Fullscreen and distraction-free picture mode
 - Fit modes: actual size, fit width, fit height, fit screen, and custom zoom with a zoom readout
-- Ctrl+wheel zoom, double-click zoom toggle, pinch zoom, wheel/Shift+wheel panning while zoomed, drag panning with edge clamping
+- Ctrl+wheel zoom, double-click zoom toggle, pinch zoom, wheel/Shift+wheel panning while zoomed, unified mouse and touch drag panning with edge clamping
 - Zooming into detail hot-swaps the preview for the full original without blanking the viewer
 - Slideshow with configurable interval, order (forward/reverse/shuffle), direction-aware transitions (crossfade/slide), an on-screen state indicator, and cursor auto-hide
 - Load errors surface in the viewer instead of failing silently
 
 **Integration**
 
-- Native menu bar (File / View / Help — press Alt) with About dialog
+- Native menu bar (File / Edit / View / Help — press Alt) with About dialog
 - Window title shows the current file or folder
 - Keyboard-first navigation with an in-app help overlay (F1 or ?)
 
@@ -83,7 +84,7 @@ Animated GIF and animated WebP files are displayed through Chromium's native ima
 | Ctrl + mouse wheel | Zoom in / out |
 | Shift + mouse wheel | Pan horizontally when zoomed in |
 | Double-click | Toggle zoom at cursor |
-| Left click + drag | Pan oversized image |
+| Left click + drag or one-finger drag | Pan oversized image |
 | Pinch | Zoom |
 
 ## Development
@@ -106,7 +107,7 @@ This starts the Vite renderer dev server and launches Electron against it.
 
 ```bash
 npm run build      # typecheck + renderer + main-process compile
-npm run test:run   # vitest suite (300+ tests)
+npm run test:run   # vitest suite (400+ tests)
 npm run lint       # eslint
 ```
 
@@ -125,7 +126,7 @@ The installer is unsigned unless a signing certificate is configured for electro
 ## Project structure
 
 ```text
-electron/              Electron main process: scan, caches, protocols, warming, menu
+electron/              Electron main process: scan, caches, protocols, warming, watcher, menu
 src/                   React renderer source
 tests/                 Vitest unit and component tests
 scripts/               Benchmark harnesses and asset generators

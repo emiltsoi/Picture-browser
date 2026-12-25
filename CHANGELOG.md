@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.7] - 2026-12-25
+
+Performance, resource allocation, and architecture simplification release.
+
+### Performance
+- **Zero-blocking, zero-copy cache serving**: identity-keyed local disk-cache hits in `pbthumb://` and `pbprev://` now bypass the CPU decode scheduler completely and stream zero-copy `Uint8Array` views instead of copying full JPEG buffers
+- **No Phase A → Phase B reload churn**: sentinel (`v=0&sz=0`) and unversioned protocol responses emit `no-store` instead of `immutable`, and the viewer preserves the hydrated preview URL on Phase B arrival while still reloading on subsequent on-disk edits
+- **Faster startup and cold scans**: deferred initial cache cleanup by 30 seconds so cold boot doesn't contend with first paint; parallelized preview cache eviction (concurrency 32); reused Phase B file stats in Phase C dimension reads with bounded concurrency; dropped redundant `fs.access` before reading `_tags.json`
+- **O(1) decode scheduler**: replaced linear scans and per-dequeue sorting with immediate interactive dispatch and head-indexed FIFO queues
+- **Bounded warming and prefetch**: capped `previewWarmOrder` to a 150-item horizon with signature deduplication; capped `useNeighborPrefetch` to a 64-entry LRU set with automatic continuation when decode slots free up
+- **Smoother UI and large-folder streaming**: `requestAnimationFrame`-driven DOM panning in picture mode (eliminating per-pixel `App` re-renders); range-gated `Sidebar` scroll updates without a hidden duplicate list under skeletons; cached name-sort path order to skip O(N log N) `Intl.Collator` re-sorts across metadata batches; O(1) pre-indexed tag `Set` filtering; referentially stable `useImageNavigation` callbacks and memoized `Toolbar`; throttled cursor auto-hide
+
+### Fixed
+- **Preview warmer concurrency and memo cliff**: removed the dead drain loop that stole semaphore wakeups from `acquire()`, guarded against stale-generation submissions after wakeup, skipped sentinel `(0, 0)` entries, and replaced the 5,000-entry `memo.clear()` wipe with oldest-entry eviction
+- **Metadata cache**: promoted LRU recency on hit, avoided allocating temporary `Object.entries` arrays on load, and switched flush scheduling to trailing debounce
+- **Single-instance startup & shell guards**: gated `app.whenReady()` inside the single-instance lock, validated `directoryPath` types on IPC handlers, and guarded `pendingAssociationPath` after initial consumption
+- **Viewer & slideshow correctness**: aborted cancelled hot-swap original preloads, cancelled both outer and inner `requestAnimationFrame` IDs on slideshow transitions, fixed `stopAtEnd` / `!loop` termination in shuffle mode, fixed drag-to-pinch pointer handoff, and replaced the hardcoded `calc(100vh - 180px)` `fit-height` rule with real stage height
+
+### Changed
+- Extracted shared `electron/disk-cache.ts` (memoized `ensureDir` with `ENOENT` recovery, inflight thumbnail deduplication, reused joint-thumbnail cache keys) and `src/components/SlideshowTransition.tsx`
+- Unified mouse drag, touch drag, and pinch zoom on Pointer Events (removing `onMouseDown` and always-on global mouse listeners)
+- Shared IPC contract types in `src/types.ts` directly from `electron/types.ts`; removed dead `bg=2` protocol path, redundant `readValidPreview`, unused `selectedImageUrl`, and dead/duplicate CSS rules
+
 ## [1.4.6] - 2026-12-25
 
 Hotfix — **v1.4.5 could not load any folder at all** and should not be used.
