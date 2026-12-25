@@ -180,9 +180,14 @@ async function generatePreviewJpeg(filePath: string): Promise<Buffer | null> {
       }
       return jpeg
     }
-  } catch {
+  } catch (error) {
     // Fall back to Chromium's nativeImage decoder for formats libvips cannot
-    // decode (e.g. BMP) or mocked paths in unit tests.
+    // decode (e.g. BMP) or mocked paths in unit tests. Log unexpected fallbacks
+    // so a broken sharp/asarUnpack load in a packaged build never degrades
+    // orientation & ICC silently.
+    if (path.extname(filePath).toLowerCase() !== '.bmp') {
+      console.warn('sharp preview decode failed, falling back to nativeImage:', filePath, error)
+    }
   }
 
   try {

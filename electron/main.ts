@@ -2,6 +2,7 @@ import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, net, proto
 import { promises as fs, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
+import sharp from 'sharp'
 import type { DirectoryLoadResult, TagIndex } from './types.js'
 import { IMAGE_PICKER_EXTENSIONS, findImageFileInArgs, isImageFile } from './file-types.js'
 import { loadImageDimensions, loadMetadata, scanDirectory } from './scan.js'
@@ -343,9 +344,26 @@ if (!gotTheLock) {
       return false
     })
 
-    ipcMain.handle('file:copy-image', (_event, filePath: unknown) => {
+    ipcMain.handle('file:copy-image', async (_event, filePath: unknown) => {
       if (typeof filePath !== 'string' || !isImageFile(filePath)) {
         return false
+      }
+      // nativeImage.createFromPath ignores EXIF orientation and pastes portrait
+      // photos sideways; rotate via sharp first, falling back to nativeImage
+      // for formats libvips doesn't load (e.g. BMP).
+      try {
+        const png = await sharp(filePath).rotate().png().toBuffer()
+        if (png.length > 0) {
+          const rotated = nativeImage.createFromBuffer(png)
+          if (!rotated.isEmpty()) {
+            clipboard.writeImage(rotated)
+            return true
+          }
+        }
+      } catch (error) {
+        if (path.extname(filePath).toLowerCase() !== '.bmp') {
+          console.warn('sharp clipboard decode failed, falling back to nativeImage:', filePath, error)
+        }
       }
       const image = nativeImage.createFromPath(filePath)
       if (image.isEmpty()) {
