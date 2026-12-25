@@ -1,6 +1,6 @@
 # Picture Browser
 
-![Version](https://img.shields.io/badge/version-1.5.0-blue)
+![Version](https://img.shields.io/badge/version-1.6.0-blue)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 Picture Browser is a fast desktop image viewer built with Electron, React, TypeScript, and Vite. It is designed for quick browsing of large local folders and Windows network shares, with disk-cached previews, background warming, thumbnail navigation, fullscreen viewing, and precise zoom/pan control.
@@ -24,8 +24,8 @@ Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Pic
 
 **Performance**
 
-- Screen-size preview cache: 2560px renditions decode ~6x cheaper than full-resolution originals; originals are used automatically for animated images, SVG, actual-size view, and deep zoom
-- Neighbor prefetching (bounded LRU with automatic slot resumption) plus bounded-horizon background warming — albums become fast while you browse without stalling on huge folders
+- Screen-size preview cache powered by `sharp` (libvips): 2560px renditions with EXIF auto-rotation, preserved ICC color profiles (Display P3 / Adobe RGB), and no upscaling of small images; originals are used automatically for animated images, SVG, actual-size view, and deep zoom
+- Neighbor prefetching (bounded LRU with automatic slot resumption) plus bounded-horizon background warming (skipping small `<= 2560px` originals) — albums become fast while you browse without stalling on huge folders
 - Zero-roundtrip, zero-copy cache serving: disk-cached images serve straight from local disk without waiting behind CPU decode lanes or touching the source filesystem
 - On-disk thumbnail, preview, and LRU metadata caches with deferred startup cleanup and parallel eviction
 - Priority-aware O(1) decode scheduling: the image you're looking at preempts background work
@@ -36,7 +36,9 @@ Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Pic
 - Browse local folders and Windows network share paths (`\\server\share\photos`) with live folder watching
 - Drag and drop a folder or image anywhere to open it, with a live full-window drop overlay
 - Open a single picture and automatically browse the rest of its folder
-- Resizable, collapsible thumbnail sidebar with virtualization, quick filename filtering, auto-scroll to selection, and live metadata streaming
+- Resizable, collapsible thumbnail sidebar with virtualization, quick filename filtering (`/`), sidebar-focused typeahead, auto-scroll to selection, and live metadata streaming
+- Recent folders in the File menu, path bar history popover, and empty state
+- Right-click context menu & daily file actions: copy image (`Ctrl+C`, EXIF-rotated), copy file path, reveal in Explorer, validated rename (`F2`), recoverable Move to Trash (`Del`), and native drag-out to other apps
 - Sort by name, file size, resolution, or modified date, ascending/descending
 - Tag filtering with AND/OR matching and clickable tag chips in the viewer status bar
 - Session persistence: window position, theme, sidebar width/collapse state, last folder, sort order, thumbnail size, and fit mode all survive restarts
@@ -49,6 +51,8 @@ Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Pic
 - Ctrl+wheel zoom, true double-click zoom-at-cursor, pinch zoom, hover-revealed prev/next edge chevrons, wheel/Shift+wheel panning while zoomed, unified mouse and touch drag panning with edge clamping
 - Zooming into detail hot-swaps the preview for the full original without blanking the viewer
 - Slideshow with configurable interval, order (forward/reverse/shuffle), direction-aware transitions (crossfade/slide), an on-screen state indicator, and cursor auto-hide
+- On-demand **Photo Info (`I`)** drawer displaying EXIF camera, lens, focal length, aperture, shutter speed, ISO, exposure bias, date taken, color profile, and file details
+- Viewer status bar with persistent position counter (`1 / N`) even when the sidebar is collapsed
 - Actionable empty state and inline load error feedback
 
 **Integration**
@@ -89,6 +93,12 @@ Animated GIF and animated WebP files are displayed through Chromium's native ima
 | Space | Start / pause slideshow |
 | Esc | Stop slideshow, exit fullscreen, or exit picture mode |
 | 1 / 2 / 3 / 4 | Actual size / fit width / fit height / fit screen |
+| I | Toggle Photo Info (EXIF metadata) drawer |
+| / | Expand sidebar and focus filename filter |
+| Ctrl + C | Copy image to clipboard (EXIF-rotated) |
+| F2 | Rename current image |
+| Del | Move current image to Trash / Recycle Bin |
+| Right-click | Open image actions context menu |
 | F1 or ? | Help overlay |
 | Mouse wheel | Previous / next image (pans when zoomed in) |
 | Ctrl + mouse wheel | Zoom in / out |
@@ -117,7 +127,7 @@ This starts the Vite renderer dev server and launches Electron against it.
 
 ```bash
 npm run build      # typecheck + renderer + main-process compile
-npm run test:run   # vitest suite (430+ tests)
+npm run test:run   # vitest suite (500+ tests)
 npm run lint       # eslint
 ```
 

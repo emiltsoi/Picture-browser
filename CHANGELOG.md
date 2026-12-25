@@ -5,6 +5,23 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-12-25
+
+Color & orientation accuracy, on-demand EXIF Photo Info, and daily workflow glue.
+
+### Added
+- **On-demand EXIF Photo Info drawer (`I`)**: parses EXIF/ICC headers on demand via `exifr` (`file:read-exif` IPC) with zero folder-scan overhead, showing focal length, aperture, shutter speed, ISO, camera, lens, exposure bias, date taken, color profile (e.g. Display P3 / Adobe RGB / sRGB), and file details
+- **Recent folders**: persists the last 10 opened folders across `File → Open Recent`, a Path Bar history popover, and the empty state
+- **Clipboard, OS Reveal & Native Drag-Out**: selection-safe `Ctrl+C` Copy Image (EXIF-rotated via `sharp`), Copy File Path, Reveal in Explorer (`shell.showItemInFolder`), and synchronous native file drag-out (`webContents.startDrag`) from viewer and filmstrip
+- **Safe file operations**: validated inline Rename (`F2`, preserving extensions and blocking overwrites/illegal/reserved names) and recoverable Move to Trash (`Del` via `shell.trashItem`) with smooth selection advance
+- **Frosted right-click Context Menu & toasts**: viewport-clamped context menu on viewer stage and filmstrip thumbnails with confirmation toast feedback
+- **Viewer position indicator & fast filtering**: persistent `1 / N` counter in the viewer status bar (visible when the sidebar is collapsed), `/` shortcut to expand and focus the filename filter, and sidebar-focused typeahead (`dsc_`) with auto-clearing prefix badge
+
+### Fixed
+- **EXIF orientation & ICC color profile fidelity**: switched preview and thumbnail decoding to `sharp` (`.rotate()`, `withoutEnlargement: true`, `.keepIccProfile()`, `.jpeg()`) with logged `nativeImage` fallback for formats libvips doesn't decode (e.g. BMP) and `asarUnpack` for packaged builds — eliminating Display P3 / Adobe RGB saturation shifts on preview → original hot-swap and preventing small-image upscaling
+- **Post-rotation dimensions**: `electron/scan.ts` now swaps `width`/`height` for EXIF orientations 5–8; bumped disk cache keys (`v2|`) and metadata snapshot (`metadata-cache-v2.json`) so stale pre-rotation/untagged cache entries refresh cleanly
+- **Wasted warming on small images**: `previewWarmOrder` now skips images `<= 2560px` that are served directly as originals
+
 ## [1.5.0] - 2026-12-25
 
 UI & UX modernization release: layered dark theme spectrum, integrated dark Windows title bar, compact single-row icon toolbar, floating viewer HUD, and richer browsing controls — with all existing keyboard shortcuts preserved.
