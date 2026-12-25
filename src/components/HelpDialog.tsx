@@ -1,9 +1,141 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Modal from './Modal'
 
 interface HelpDialogProps {
   isOpen: boolean
   onClose: () => void
+}
+
+interface ShortcutRow {
+  label: string
+  keys: ReactNode
+}
+
+function Kbd({ children }: { children: ReactNode }) {
+  return <kbd className="kbd">{children}</kbd>
+}
+
+const keyboardShortcuts: ShortcutRow[] = [
+  {
+    label: 'Previous / Next picture',
+    keys: (
+      <>
+        <Kbd>←</Kbd> <Kbd>→</Kbd> / <Kbd>PgUp</Kbd> <Kbd>PgDn</Kbd>
+      </>
+    ),
+  },
+  {
+    label: 'First / Last picture',
+    keys: (
+      <>
+        <Kbd>Home</Kbd> / <Kbd>End</Kbd>
+      </>
+    ),
+  },
+  {
+    label: 'Toggle fullscreen',
+    keys: <Kbd>F</Kbd>,
+  },
+  {
+    label: 'Toggle picture mode',
+    keys: <Kbd>P</Kbd>,
+  },
+  {
+    label: 'Start / Pause slideshow',
+    keys: <Kbd>Space</Kbd>,
+  },
+  {
+    label: 'Stop slideshow / exit fullscreen / exit picture mode',
+    keys: <Kbd>Esc</Kbd>,
+  },
+  {
+    label: 'Actual / Fit Width / Fit Height / Fit Screen',
+    keys: (
+      <>
+        <Kbd>1</Kbd> <Kbd>2</Kbd> <Kbd>3</Kbd> <Kbd>4</Kbd>
+      </>
+    ),
+  },
+  {
+    label: 'Show this help',
+    keys: (
+      <>
+        <Kbd>F1</Kbd> or <Kbd>?</Kbd>
+      </>
+    ),
+  },
+]
+
+const pointerShortcuts: ShortcutRow[] = [
+  {
+    label: 'Previous / Next picture',
+    keys: <Kbd>Wheel</Kbd>,
+  },
+  {
+    label: 'Zoom in / out',
+    keys: (
+      <>
+        <Kbd>Ctrl</Kbd> + <Kbd>Scroll</Kbd>
+      </>
+    ),
+  },
+  {
+    label: 'Toggle zoom at cursor',
+    keys: <Kbd>Double-click</Kbd>,
+  },
+  {
+    label: 'Pan while zoomed',
+    keys: <Kbd>Wheel</Kbd>,
+  },
+  {
+    label: 'Pan horizontally while zoomed',
+    keys: (
+      <>
+        <Kbd>Shift</Kbd> + <Kbd>Wheel</Kbd>
+      </>
+    ),
+  },
+  {
+    label: 'Pan oversized image',
+    keys: <Kbd>Drag / 1-finger drag</Kbd>,
+  },
+  {
+    label: 'Zoom',
+    keys: <Kbd>Pinch</Kbd>,
+  },
+  {
+    label: 'Select picture',
+    keys: <Kbd>Click thumbnail</Kbd>,
+  },
+]
+
+const fileShortcuts: ShortcutRow[] = [
+  {
+    label: 'Drag & drop a folder or image anywhere to open it',
+    keys: <Kbd>Drop</Kbd>,
+  },
+  {
+    label: 'Type a path and press Enter, or use File → Open',
+    keys: <Kbd>Enter</Kbd>,
+  },
+  {
+    label: 'Show the menu bar',
+    keys: <Kbd>Alt</Kbd>,
+  },
+]
+
+function ShortcutSection({ title, rows }: { title: string; rows: ShortcutRow[] }) {
+  return (
+    <section className="help-section">
+      <h3>{title}</h3>
+      {rows.map((row) => (
+        <div key={row.label} className="help-shortcut-row">
+          <span className="help-shortcut-label">{row.label}</span>
+          <span className="help-shortcut-keys">{row.keys}</span>
+        </div>
+      ))}
+    </section>
+  )
 }
 
 export default function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
@@ -22,33 +154,9 @@ export default function HelpDialog({ isOpen, onClose }: HelpDialogProps) {
   return (
     <Modal title="Controls" onClose={onClose}>
       <div className="help-grid">
-        <div>
-          <h3>Keyboard</h3>
-          <p>Left / Right or PageUp / PageDown: Previous / Next picture</p>
-          <p>Home / End: First / Last picture</p>
-          <p>F: Toggle fullscreen</p>
-          <p>P: Toggle picture mode</p>
-          <p>Space: Start / Pause slideshow</p>
-          <p>Esc: Stop slideshow, exit fullscreen, or exit picture mode</p>
-          <p>1 / 2 / 3 / 4: Actual / Fit Width / Fit Height / Fit Screen</p>
-          <p>F1 or ?: Show this help</p>
-        </div>
-        <div>
-          <h3>Mouse &amp; Touch</h3>
-          <p>Mouse wheel: Previous / Next picture</p>
-          <p>Ctrl + Scroll: Zoom in / out</p>
-          <p>Double-click: Toggle zoom at cursor</p>
-          <p>While zoomed: Wheel pans, Shift + Wheel pans horizontally</p>
-          <p>Left click + drag or one-finger drag: Pan oversized image</p>
-          <p>Pinch: Zoom</p>
-          <p>Click a thumbnail: Select picture</p>
-        </div>
-        <div>
-          <h3>Opening files</h3>
-          <p>Drag &amp; drop a folder or image anywhere to open it</p>
-          <p>Type a path and press Enter, or use File → Open</p>
-          <p>Press Alt for the menu bar</p>
-        </div>
+        <ShortcutSection title="Keyboard" rows={keyboardShortcuts} />
+        <ShortcutSection title="Mouse & Touch" rows={pointerShortcuts} />
+        <ShortcutSection title="Opening files" rows={fileShortcuts} />
       </div>
       {version && <p className="help-version">Picture Browser v{version}</p>}
     </Modal>

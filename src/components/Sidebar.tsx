@@ -1,5 +1,6 @@
 import type { ImageItem, TagIndex } from '../types'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { Search, X } from 'lucide-react'
 import { formatFileSize, formatResolution } from '../utils/format'
 import { getTagEntry } from '../utils/tags'
 import { getThumbnailUrl } from '../utils/urls'
@@ -9,6 +10,13 @@ import { getThumbnailUrl } from '../utils/urls'
 const CARD_VERTICAL_EXTRA = 18
 const ROW_GAP = 8
 const OVERSCAN_ROWS = 8
+const MIN_SIDEBAR_WIDTH = 220
+const MAX_SIDEBAR_WIDTH = 480
+const DEFAULT_SIDEBAR_WIDTH = 280
+
+function clampSidebarWidth(value: number): number {
+  return Math.min(MAX_SIDEBAR_WIDTH, Math.max(MIN_SIDEBAR_WIDTH, Math.round(value)))
+}
 
 interface VisibleRange {
   startIndex: number
@@ -39,6 +47,10 @@ interface SidebarProps {
   contentStale?: boolean
   isHidden: boolean
   tagIndex?: TagIndex | null
+  searchQuery?: string
+  onSearchQueryChange?: (query: string) => void
+  width?: number
+  onResizeWidth?: (width: number) => void
 }
 
 interface ThumbnailItemProps {
@@ -81,10 +93,10 @@ const ThumbnailItem = memo(function ThumbnailItem({
             <span className="skeleton skeleton-text-sm" aria-hidden="true" />
           </>
         ) : (
-          <>
+          <div className="thumbnail-meta-stats">
             <span>{formatResolution(image)}</span>
             <span>{formatFileSize(image.size)}</span>
-          </>
+          </div>
         )}
         {tags.length > 0 && (
           <div className="thumbnail-tags">
@@ -111,8 +123,14 @@ export default function Sidebar({
   contentStale = true,
   isHidden,
   tagIndex,
+  searchQuery,
+  onSearchQueryChange,
+  width,
+  onResizeWidth,
 }: SidebarProps) {
+  const sidebarRef = useRef<HTMLElement | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
+  const resizeDragRef = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const rowHeight = thumbnailSize.height + CARD_VERTICAL_EXTRA
   const rowStep = rowHeight + ROW_GAP
   // Skeletons, content hiding, and centering invalidation only apply when
@@ -200,6 +218,43 @@ export default function Sidebar({
     }
   }, [selectedIndex, rowStep, rowHeight, isHidden, disruptContent])
 
+  const handleResizePointerDown = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      if (!onResizeWidth || event.button !== 0) return
+      event.preventDefault()
+      const measuredWidth = width ?? sidebarRef.current?.getBoundingClientRect().width ?? DEFAULT_SIDEBAR_WIDTH
+      const startWidth = measuredWidth > 0 ? measuredWidth : DEFAULT_SIDEBAR_WIDTH
+      resizeDragRef.current = {
+        pointerId: event.pointerId,
+        startX: event.clientX,
+        startWidth,
+      }
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+    },
+    [onResizeWidth, width],
+  )
+
+  const handleResizePointerMove = useCallback(
+    (event: React.PointerEvent<HTMLDivElement>) => {
+      const drag = resizeDragRef.current
+      if (!drag || drag.pointerId !== event.pointerId || !onResizeWidth) return
+      const nextWidth = clampSidebarWidth(drag.startWidth + (event.clientX - drag.startX))
+      onResizeWidth(nextWidth)
+    },
+    [onResizeWidth],
+  )
+
+  const handleResizePointerEnd = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
+    const drag = resizeDragRef.current
+    if (!drag || drag.pointerId !== event.pointerId) return
+    try {
+      event.currentTarget.releasePointerCapture?.(event.pointerId)
+    } catch {
+      // Ignore if pointer capture was already released.
+    }
+    resizeDragRef.current = null
+  }, [])
+
   if (isHidden) {
     return null
   }
@@ -214,10 +269,42 @@ export default function Sidebar({
     endIndex < images.length ? (images.length - endIndex) * rowStep - ROW_GAP : 0
 
   return (
-    <aside className="sidebar" role="complementary" aria-label="Image thumbnail list">
+    <aside
+      ref={sidebarRef}
+      className="sidebar"
+      style={width ? { width: `${width}px` } : undefined}
+      role="complementary"
+      aria-label="Image thumbnail list"
+    >
       <div className="sidebar-header">
-        <span aria-live="polite">{statusText}</span>
-        {isLoading ? <span>Loading...</span> : null}
+        <div className="sidebar-header-top">
+          <span className="sidebar-status" aria-live="polite">{statusText}</span>
+          {isLoading ? <span className="sidebar-loading">Loading...</span> : null}
+        </div>
+        {onSearchQueryChange ? (
+          <div className="sidebar-search-wrap">
+            <Search size={13} strokeWidth={1.75} className="sidebar-search-icon" aria-hidden="true" />
+            <input
+              type="text"
+              className="sidebar-search-input"
+              placeholder="Filter by filename…"
+              value={searchQuery ?? ''}
+              onChange={(event) => onSearchQueryChange(event.target.value)}
+              aria-label="Filter by filename"
+            />
+            {searchQuery ? (
+              <button
+                type="button"
+                className="sidebar-search-clear"
+                onClick={() => onSearchQueryChange('')}
+                aria-label="Clear filename filter"
+                title="Clear filename filter"
+              >
+                <X size={13} strokeWidth={1.75} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       {disruptContent ? (
         <div
@@ -264,6 +351,21 @@ export default function Sidebar({
           {bottomSpacerHeight > 0 ? <div style={{ height: bottomSpacerHeight, flexShrink: 0 }} /> : null}
         </div>
       )}
+      {onResizeWidth ? (
+        <div
+          className="sidebar-resize-handle"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize sidebar"
+          aria-valuemin={MIN_SIDEBAR_WIDTH}
+          aria-valuemax={MAX_SIDEBAR_WIDTH}
+          aria-valuenow={width}
+          onPointerDown={handleResizePointerDown}
+          onPointerMove={handleResizePointerMove}
+          onPointerUp={handleResizePointerEnd}
+          onPointerCancel={handleResizePointerEnd}
+        />
+      ) : null}
     </aside>
   )
 }

@@ -1,4 +1,21 @@
 import { memo } from 'react'
+import {
+  ArrowDownWideNarrow,
+  ArrowRight,
+  ArrowUpNarrowWide,
+  FolderOpen,
+  HelpCircle,
+  Image as ImageIcon,
+  Maximize2,
+  Minimize2,
+  Monitor,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  RefreshCw,
+  SlidersHorizontal,
+  Tags,
+} from 'lucide-react'
 import type { SortField, SortDirection, FitMode } from '../types'
 import {
   MIN_CUSTOM_ZOOM,
@@ -6,6 +23,8 @@ import {
   ZOOM_STEP,
   clampZoomPercent,
 } from '../utils/zoom'
+
+export type ThemeName = 'obsidian' | 'darkroom' | 'midgray'
 
 interface ToolbarProps {
   directoryPath: string
@@ -36,6 +55,10 @@ interface ToolbarProps {
   isLoading: boolean
   hasSelectedImage: boolean
   isHidden: boolean
+  theme?: ThemeName
+  onThemeChange?: (theme: ThemeName) => void
+  isSidebarCollapsed?: boolean
+  onToggleSidebar?: () => void
 }
 
 const sortOptions: Array<{ value: SortField; label: string }> = [
@@ -52,6 +75,19 @@ const fitOptions: Array<{ value: FitMode; label: string }> = [
   { value: 'fit-screen', label: 'Fit Screen' },
   { value: 'custom', label: 'Custom Size' },
 ]
+
+const THEME_CYCLE: ThemeName[] = ['obsidian', 'darkroom', 'midgray']
+
+const THEME_LABELS: Record<ThemeName, string> = {
+  obsidian: 'Obsidian',
+  darkroom: 'Darkroom',
+  midgray: 'Mid Gray',
+}
+
+function getNextTheme(current: ThemeName): ThemeName {
+  const index = THEME_CYCLE.indexOf(current)
+  return THEME_CYCLE[(index + 1) % THEME_CYCLE.length]
+}
 
 function Toolbar({
   directoryPath,
@@ -82,14 +118,38 @@ function Toolbar({
   isLoading,
   hasSelectedImage,
   isHidden,
+  theme = 'obsidian',
+  onThemeChange,
+  isSidebarCollapsed = false,
+  onToggleSidebar,
 }: ToolbarProps) {
   if (isHidden) {
     return null
   }
 
+  const sortDirectionLabel = `Sorted ${sortDirection === 'asc' ? 'ascending' : 'descending'} — click to reverse`
+  const nextTheme = getNextTheme(theme)
+
   return (
     <header className="toolbar">
-      <div className="toolbar-path-group">
+      {onToggleSidebar ? (
+        <button
+          type="button"
+          className="toolbar-button toolbar-button-secondary toolbar-icon-button"
+          onClick={onToggleSidebar}
+          aria-label="Toggle sidebar"
+          title="Toggle sidebar"
+          aria-pressed={!isSidebarCollapsed}
+        >
+          {isSidebarCollapsed ? (
+            <PanelLeftOpen size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <PanelLeftClose size={16} strokeWidth={1.75} aria-hidden="true" />
+          )}
+        </button>
+      ) : null}
+
+      <div className="toolbar-path-bar">
         <input
           className="path-input"
           value={directoryPath}
@@ -99,79 +159,116 @@ function Toolbar({
               onOpen()
             }
           }}
-          placeholder="Enter local path or network path, e.g. /home/user/Pictures, /Volumes/server/share, or C:\\Pictures"
+          placeholder="Enter folder path or drop a folder here…"
+          aria-label="Folder path"
         />
-        <button className="toolbar-button" onClick={onOpen} disabled={isLoading}>
-          Open
-        </button>
-        <button className="toolbar-button toolbar-button-secondary" onClick={onBrowse} disabled={isLoading}>
-          Browse
-        </button>
-        <button className="toolbar-button toolbar-button-secondary" onClick={onOpenPicture} disabled={isLoading}>
-          Open Picture
-        </button>
-        <button
-          className="toolbar-button toolbar-button-secondary"
-          onClick={onRefresh}
-          disabled={isLoading || !directoryPath.trim()}
-          title="Rescan the current folder"
-        >
-          Refresh
-        </button>
-      </div>
-      <div className="toolbar-separator" />
-      <div className="toolbar-controls">
-        <div className="toolbar-group">
-          <label className="control-group">
-            <span>Sort</span>
-            <select value={sortField} onChange={(event) => onSortFieldChange(event.target.value as SortField)}>
-              {sortOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="toolbar-path-actions">
           <button
-            className="toolbar-button toolbar-button-secondary"
-            onClick={() => onSortDirectionChange(sortDirection === 'asc' ? 'desc' : 'asc')}
-            aria-label={`Sorted ${sortDirection === 'asc' ? 'ascending' : 'descending'} — click to reverse`}
-            title={`Sorted ${sortDirection === 'asc' ? 'ascending' : 'descending'} — click to reverse`}
+            type="button"
+            className="toolbar-path-btn"
+            onClick={onOpen}
+            disabled={isLoading}
+            aria-label="Open folder"
+            title="Open typed path (Enter)"
           >
-            <span aria-hidden="true">{sortDirection === 'asc' ? '↑' : '↓'} </span>
-            {sortDirection === 'asc' ? 'Ascending' : 'Descending'}
+            <ArrowRight size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="toolbar-path-btn"
+            onClick={onBrowse}
+            disabled={isLoading}
+            aria-label="Browse folder"
+            title="Browse folder…"
+          >
+            <FolderOpen size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="toolbar-path-btn"
+            onClick={onOpenPicture}
+            disabled={isLoading}
+            aria-label="Open picture"
+            title="Open image file…"
+          >
+            <ImageIcon size={15} strokeWidth={1.75} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="toolbar-path-btn"
+            onClick={onRefresh}
+            disabled={isLoading || !directoryPath.trim()}
+            aria-label="Refresh folder"
+            title="Rescan current folder"
+          >
+            <RefreshCw size={15} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
-        <div className="toolbar-separator" />
+      </div>
+
+      <div className="toolbar-separator" aria-hidden="true" />
+
+      <div className="toolbar-controls">
         <div className="toolbar-group">
-          <label className="control-group">
-            <span>Fit</span>
-            <select value={fitMode} onChange={(event) => onFitModeChange(event.target.value as FitMode)}>
-              {fitOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="control-group">
-            <span>Thumbnails</span>
-            <select
-              value={`${thumbnailSize.width}x${thumbnailSize.height}`}
-              onChange={(event) => {
-                const [w, h] = event.target.value.split('x').map(Number)
-                onThumbnailSizeChange({ width: w, height: h })
-              }}
-            >
-              <option value="64x48">Small</option>
-              <option value="96x72">Medium</option>
-              <option value="128x96">Large</option>
-              <option value="192x144">Extra Large</option>
-            </select>
-          </label>
+          <select
+            className="toolbar-select"
+            value={sortField}
+            onChange={(event) => onSortFieldChange(event.target.value as SortField)}
+            aria-label="Sort by"
+            title="Sort by"
+          >
+            {sortOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="toolbar-button toolbar-button-secondary toolbar-icon-button"
+            onClick={() => onSortDirectionChange(sortDirection === 'asc' ? 'desc' : 'asc')}
+            aria-label={sortDirectionLabel}
+            title={sortDirectionLabel}
+          >
+            {sortDirection === 'asc' ? (
+              <ArrowUpNarrowWide size={16} strokeWidth={1.75} aria-hidden="true" />
+            ) : (
+              <ArrowDownWideNarrow size={16} strokeWidth={1.75} aria-hidden="true" />
+            )}
+          </button>
+        </div>
+
+        <div className="toolbar-group">
+          <select
+            className="toolbar-select"
+            value={fitMode}
+            onChange={(event) => onFitModeChange(event.target.value as FitMode)}
+            aria-label="Fit mode"
+            title="Fit mode"
+          >
+            {fitOptions.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+          <select
+            className="toolbar-select"
+            value={`${thumbnailSize.width}x${thumbnailSize.height}`}
+            onChange={(event) => {
+              const [w, h] = event.target.value.split('x').map(Number)
+              onThumbnailSizeChange({ width: w, height: h })
+            }}
+            aria-label="Thumbnail size"
+            title="Thumbnail size"
+          >
+            <option value="64x48">Small</option>
+            <option value="96x72">Medium</option>
+            <option value="128x96">Large</option>
+            <option value="192x144">Extra Large</option>
+          </select>
           {fitMode === 'custom' ? (
             <label className="control-group control-group-zoom">
-              <span>Zoom</span>
               <input
                 className="zoom-input"
                 type="number"
@@ -180,38 +277,84 @@ function Toolbar({
                 step={ZOOM_STEP}
                 value={customZoomPercent}
                 onChange={(event) => onCustomZoomPercentChange(clampZoomPercent(Number(event.target.value) || 100))}
+                aria-label="Custom zoom percent"
+                title="Custom zoom percent"
               />
               <span>%</span>
             </label>
           ) : null}
         </div>
-        <div className="toolbar-separator" />
-        <div className="toolbar-group">
-          <button className="toolbar-button" onClick={onToggleFullscreen}>
-            {isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
-          </button>
-          <button className="toolbar-button toolbar-button-secondary" onClick={onTogglePictureMode} disabled={!hasSelectedImage}>
-            {isPictureMode ? 'Exit Picture Mode' : 'Picture Mode'}
-          </button>
-        </div>
-        <div className="toolbar-separator" />
-        <div className="toolbar-group">
-          {hasTagIndex && (
-            <button
-              className={`toolbar-button toolbar-button-secondary${activeTagCount > 0 ? ' toolbar-button-active' : ''}`}
-              onClick={onShowTagFilter}
-              title={activeTagCount > 0 ? `Filtering by ${activeTagCount} tag${activeTagCount === 1 ? '' : 's'}` : 'Filter by tags'}
-            >
-              {activeTagCount > 0 ? `Tags (${activeTagCount})` : 'Tags'}
-            </button>
+      </div>
+
+      <div className="toolbar-separator" aria-hidden="true" />
+
+      <div className="toolbar-group toolbar-actions">
+        <button
+          type="button"
+          className={`toolbar-button toolbar-button-secondary toolbar-icon-button${isFullscreen ? ' toolbar-button-active' : ''}`}
+          onClick={onToggleFullscreen}
+          aria-label={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen'}
+          title="Fullscreen (F)"
+          aria-pressed={isFullscreen}
+        >
+          {isFullscreen ? (
+            <Minimize2 size={16} strokeWidth={1.75} aria-hidden="true" />
+          ) : (
+            <Maximize2 size={16} strokeWidth={1.75} aria-hidden="true" />
           )}
-          <button className="toolbar-button toolbar-button-secondary" onClick={onShowSlideshowConfig}>
-            Slideshow
+        </button>
+        <button
+          type="button"
+          className={`toolbar-button toolbar-button-secondary toolbar-icon-button${isPictureMode ? ' toolbar-button-active' : ''}`}
+          onClick={onTogglePictureMode}
+          disabled={!hasSelectedImage}
+          aria-label={isPictureMode ? 'Exit Picture Mode' : 'Picture Mode'}
+          title="Picture Mode (P)"
+          aria-pressed={isPictureMode}
+        >
+          <Monitor size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {hasTagIndex ? (
+          <button
+            type="button"
+            className={`toolbar-button toolbar-button-secondary toolbar-icon-button toolbar-tags-button${activeTagCount > 0 ? ' toolbar-button-active' : ''}`}
+            onClick={onShowTagFilter}
+            aria-label={activeTagCount > 0 ? `Filter by tags (${activeTagCount} active)` : 'Filter by tags'}
+            title={activeTagCount > 0 ? `Filtering by ${activeTagCount} tag${activeTagCount === 1 ? '' : 's'}` : 'Filter by tags'}
+          >
+            <Tags size={16} strokeWidth={1.75} aria-hidden="true" />
+            {activeTagCount > 0 ? <span className="toolbar-badge">{activeTagCount}</span> : null}
           </button>
-          <button className="toolbar-button toolbar-button-secondary toolbar-help-button" onClick={onShowHelp} aria-label="Show help">
-            ?
+        ) : null}
+        <button
+          type="button"
+          className="toolbar-button toolbar-button-secondary toolbar-icon-button"
+          onClick={onShowSlideshowConfig}
+          aria-label="Slideshow settings"
+          title="Slideshow settings (Space to play/pause)"
+        >
+          <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
+        {onThemeChange ? (
+          <button
+            type="button"
+            className="toolbar-button toolbar-button-secondary toolbar-icon-button"
+            onClick={() => onThemeChange(nextTheme)}
+            aria-label="Switch theme"
+            title={`Theme: ${THEME_LABELS[theme]} — click for ${THEME_LABELS[nextTheme]}`}
+          >
+            <Palette size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
-        </div>
+        ) : null}
+        <button
+          type="button"
+          className="toolbar-button toolbar-button-secondary toolbar-icon-button toolbar-help-button"
+          onClick={onShowHelp}
+          aria-label="Show help"
+          title="Keyboard & mouse controls (F1 or ?)"
+        >
+          <HelpCircle size={16} strokeWidth={1.75} aria-hidden="true" />
+        </button>
       </div>
     </header>
   )

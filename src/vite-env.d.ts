@@ -13,6 +13,7 @@ declare global {
       warmPreviews: (items: Array<{ path: string; mtime: number; size: number }>) => Promise<void>
       toggleFullscreen: () => Promise<boolean>
       isFullscreen: () => Promise<boolean>
+      setTitleBarTheme?: (color: string, symbolColor: string) => Promise<void>
       getInitialFilePath: () => Promise<string | null>
       getVersion: () => Promise<string>
       getPathForFile: (file: File) => string

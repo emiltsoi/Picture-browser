@@ -101,8 +101,18 @@ function createWindow() {
       : {}),
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#111111',
+    backgroundColor: '#0b0c0e',
     autoHideMenuBar: true,
+    ...(process.platform === 'win32'
+      ? {
+          titleBarStyle: 'hidden' as const,
+          titleBarOverlay: {
+            color: '#111317',
+            symbolColor: '#cbd5e1',
+            height: 32,
+          },
+        }
+      : {}),
     webPreferences: {
       preload: path.join(app.getAppPath(), 'dist-electron', 'preload.cjs'),
       contextIsolation: true,
@@ -349,6 +359,18 @@ if (!gotTheLock) {
 
     ipcMain.handle('window:is-fullscreen', () => {
       return mainWindow?.isFullScreen() ?? false
+    })
+
+    ipcMain.handle('window:set-titlebar-theme', (_event, payload: unknown) => {
+      if (!mainWindow || mainWindow.isDestroyed()) return
+      if (typeof payload !== 'object' || payload === null) return
+      const { color, symbolColor } = payload as { color?: unknown; symbolColor?: unknown }
+      if (typeof color !== 'string' || typeof symbolColor !== 'string') return
+      try {
+        mainWindow.setTitleBarOverlay?.({ color, symbolColor, height: 32 })
+      } catch {
+        // Unsupported on non-Windows platforms — ignore silently.
+      }
     })
 
     const protocolDeps = {

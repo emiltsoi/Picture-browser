@@ -14,6 +14,8 @@ const api = {
     ipcRenderer.invoke('directory:load-dimensions', paths) as Promise<Array<{ path: string; width: number | null; height: number | null }>>,
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen') as Promise<boolean>,
   isFullscreen: () => ipcRenderer.invoke('window:is-fullscreen') as Promise<boolean>,
+  setTitleBarTheme: (color: string, symbolColor: string) =>
+    ipcRenderer.invoke('window:set-titlebar-theme', { color, symbolColor }) as Promise<void>,
   getInitialFilePath: () => ipcRenderer.invoke('file:get-initial-path') as Promise<string | null>,
   getVersion: () => ipcRenderer.invoke('app:get-version') as Promise<string>,
   getPathForFile: (file: File) => webUtils.getPathForFile(file),

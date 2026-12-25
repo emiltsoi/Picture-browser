@@ -40,6 +40,7 @@ function makeApi(overrides: Partial<ApiType> = {}): ApiType {
     warmPreviews: vi.fn(async () => {}),
     toggleFullscreen: vi.fn(async () => false),
     isFullscreen: vi.fn(async () => false),
+    setTitleBarTheme: vi.fn(async () => {}),
     getInitialFilePath: vi.fn(async () => null),
     getVersion: vi.fn(async () => '1.4.4-test'),
     getPathForFile: vi.fn(() => '/a/1.jpg'),
@@ -162,5 +163,115 @@ describe('App composition', () => {
     fireEvent.click(screen.getByRole('button', { name: /refresh/i }))
     await waitFor(() => expect(screen.getByText('Permission denied.')).toBeTruthy())
     expect(screen.getByText('1 / 2')).toBeTruthy()
+  })
+
+  it('switches theme, persists it, updates dataset.theme, and syncs title bar theme', async () => {
+    const setTitleBarTheme = api.setTitleBarTheme as unknown as ReturnType<typeof vi.fn>
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+
+    expect(document.documentElement.dataset.theme).toBe('obsidian')
+    expect(setTitleBarTheme).toHaveBeenCalledWith('#111317', '#cbd5e1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch theme' }))
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('darkroom')
+    })
+    expect(localStorage.getItem('pictureBrowser.theme')).toBe('"darkroom"')
+    expect(setTitleBarTheme).toHaveBeenCalledWith('#141416', '#d4d4d8')
+  })
+
+  it('filters images by filename in the sidebar and restores them when cleared', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+
+    const input = screen.getByRole('textbox', { name: 'Filter by filename' })
+    fireEvent.change(input, { target: { value: '2.jpg' } })
+    await waitFor(() => expect(screen.getByText('1 / 1')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filename filter' }))
+    await waitFor(() => expect(screen.getByText('2 / 2')).toBeTruthy())
+  })
+
+  it('toggles sidebar collapse state and persists it', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+
+    const toggle = screen.getByRole('button', { name: 'Toggle sidebar' })
+    const main = document.querySelector('.content-grid') as HTMLElement
+    expect(screen.getByRole('complementary', { name: 'Image thumbnail list' })).toBeTruthy()
+    expect(main.classList.contains('content-grid-sidebar-collapsed')).toBe(false)
+
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Image thumbnail list' })).toBeNull()
+    })
+    expect(main.classList.contains('content-grid-sidebar-collapsed')).toBe(true)
+    expect(localStorage.getItem('pictureBrowser.sidebarCollapsed')).toBe('true')
+
+    fireEvent.click(toggle)
+    await waitFor(() => {
+      expect(screen.getByRole('complementary', { name: 'Image thumbnail list' })).toBeTruthy()
+    })
+    expect(localStorage.getItem('pictureBrowser.sidebarCollapsed')).toBe('false')
+  })
+
+  it('shows the drop overlay while dragging files and hides it on leave or drop', async () => {
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+
+    const shell = document.querySelector('.app-shell') as HTMLElement
+    const makeDragEvent = (type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'dataTransfer', {
+        value: { types: ['Files'], files: [{ name: '1.jpg' }], dropEffect: 'none' },
+      })
+      return event
+    }
+
+    fireEvent(shell, makeDragEvent('dragenter'))
+    await waitFor(() => expect(document.querySelector('.drop-overlay')).toBeTruthy())
+
+    // Nested dragenter/dragleave keeps overlay visible until count returns to 0
+    fireEvent(shell, makeDragEvent('dragenter'))
+    fireEvent(shell, makeDragEvent('dragleave'))
+    expect(document.querySelector('.drop-overlay')).toBeTruthy()
+
+    fireEvent(shell, makeDragEvent('dragleave'))
+    await waitFor(() => expect(document.querySelector('.drop-overlay')).toBeNull())
+
+    // Drop also dismisses the overlay
+    fireEvent(shell, makeDragEvent('dragenter'))
+    await waitFor(() => expect(document.querySelector('.drop-overlay')).toBeTruthy())
+    fireEvent(shell, makeDragEvent('drop'))
+    await waitFor(() => expect(document.querySelector('.drop-overlay')).toBeNull())
+  })
+
+  it('toggles the active tag filter when clicking a tag chip in the viewer info bar', async () => {
+    api = makeApi({
+      readTagIndex: vi.fn(async () => ({
+        version: 1,
+        totalImages: 2,
+        curatedTags: ['landscape', 'portrait'],
+        images: {
+          '1.jpg': { tags: ['landscape'], ext: '.jpg', sizeKb: 2 },
+          '2.jpg': { tags: ['portrait'], ext: '.jpg', sizeKb: 2 },
+        },
+      })),
+    })
+    window.pictureBrowserAPI = api
+    render(<App />)
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+
+    const tagBtn = await screen.findByRole('button', { name: 'landscape' })
+    expect(tagBtn).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(tagBtn)
+    await waitFor(() => expect(screen.getByText('1 / 1')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'landscape' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: 'landscape' }))
+    await waitFor(() => expect(screen.getByText('1 / 2')).toBeTruthy())
+    expect(screen.getByRole('button', { name: 'landscape' })).toHaveAttribute('aria-pressed', 'false')
   })
 })

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { FitMode } from '../types'
 import {
   ZOOM_STEP,
@@ -41,6 +41,8 @@ export function useViewerTransform({
 
   const livePanRef = useRef({ x: 0, y: 0 })
   const panRafRef = useRef<number | null>(null)
+  const doubleClickScrollRafRef = useRef<number | null>(null)
+  const pendingPanRef = useRef<{ x: number; y: number } | null>(null)
   const dragStateRef = useRef<{
     isDragging: boolean
     pointerId: number | null
@@ -71,6 +73,13 @@ export function useViewerTransform({
     if (panRafRef.current !== null) {
       cancelAnimationFrame(panRafRef.current)
       panRafRef.current = null
+    }
+  }, [])
+
+  const cancelPendingDoubleClickScrollRaf = useCallback(() => {
+    if (doubleClickScrollRafRef.current !== null) {
+      cancelAnimationFrame(doubleClickScrollRafRef.current)
+      doubleClickScrollRafRef.current = null
     }
   }, [])
 
@@ -109,11 +118,31 @@ export function useViewerTransform({
       setCustomZoomPercent(getCurrentDisplayZoomPercent())
     }
 
+    pendingPanRef.current = null
+    cancelPendingDoubleClickScrollRaf()
     setFitMode(nextFitMode)
     cancelPendingPanRaf()
     livePanRef.current = { x: 0, y: 0 }
     setPicturePan({ x: 0, y: 0 })
-  }, [fitMode, selectedPath, getCurrentDisplayZoomPercent, setFitMode, cancelPendingPanRaf])
+  }, [fitMode, selectedPath, getCurrentDisplayZoomPercent, setFitMode, cancelPendingPanRaf, cancelPendingDoubleClickScrollRaf])
+
+  const zoomIn = useCallback(() => {
+    if (fitMode === 'custom') {
+      setCustomZoomPercent((current) => clampZoomPercent(current + ZOOM_STEP))
+    } else {
+      setCustomZoomPercent(clampZoomPercent(getCurrentDisplayZoomPercent() + ZOOM_STEP))
+      setFitMode('custom')
+    }
+  }, [fitMode, getCurrentDisplayZoomPercent, setFitMode])
+
+  const zoomOut = useCallback(() => {
+    if (fitMode === 'custom') {
+      setCustomZoomPercent((current) => clampZoomPercent(current - ZOOM_STEP))
+    } else {
+      setCustomZoomPercent(clampZoomPercent(getCurrentDisplayZoomPercent() - ZOOM_STEP))
+      setFitMode('custom')
+    }
+  }, [fitMode, getCurrentDisplayZoomPercent, setFitMode])
 
   // Does the image currently overflow the stage enough to be pannable?
   // Wheel should scroll what overflows and only navigate when it doesn't.
@@ -324,13 +353,85 @@ export function useViewerTransform({
     }
   }
 
-  // Universal image-viewer affordance: double-click toggles fit ↔ 100%.
-  function handleViewerDoubleClick() {
+  // Universal image-viewer affordance: double-click toggles fit ↔ 100%,
+  // anchoring the clicked image point under the cursor when zooming in.
+  function handleViewerDoubleClick(event?: ReactMouseEvent<HTMLDivElement>) {
     if (fitMode === 'actual' || fitMode === 'custom') {
       changeFitMode('fit-screen')
-    } else {
-      changeFitMode('actual')
+      return
     }
+
+    const stage = viewerStageRef.current
+    const img = viewerImageRef.current
+    const imgRect = img?.getBoundingClientRect()
+    const stageRect = stage?.getBoundingClientRect()
+
+    const hasAnchor = Boolean(
+      event &&
+      stage &&
+      img &&
+      imgRect &&
+      stageRect &&
+      imgRect.width > 0 &&
+      imgRect.height > 0,
+    )
+
+    if (!hasAnchor || !event || !stage || !imgRect || !stageRect) {
+      changeFitMode('actual')
+      return
+    }
+
+    const fracX = Math.max(0, Math.min(1, (event.clientX - imgRect.left) / imgRect.width))
+    const fracY = Math.max(0, Math.min(1, (event.clientY - imgRect.top) / imgRect.height))
+    const cursorX = event.clientX - stageRect.left
+    const cursorY = event.clientY - stageRect.top
+
+    if (isPictureMode) {
+      const viewport = {
+        width: stageRect.width > 0 ? stageRect.width : stage.clientWidth,
+        height: stageRect.height > 0 ? stageRect.height : stage.clientHeight,
+      }
+      if (naturalImageSize.width > 0 && naturalImageSize.height > 0) {
+        const targetPanX = (0.5 - fracX) * naturalImageSize.width + (cursorX - viewport.width / 2)
+        const targetPanY = (0.5 - fracY) * naturalImageSize.height + (cursorY - viewport.height / 2)
+        const clamped = getClampedPicturePan(
+          { x: targetPanX, y: targetPanY },
+          { width: naturalImageSize.width, height: naturalImageSize.height },
+          viewport,
+        )
+        pendingPanRef.current = clamped
+        if (selectedPath) {
+          setCustomZoomPercent(getCurrentDisplayZoomPercent())
+        }
+        cancelPendingDoubleClickScrollRaf()
+        cancelPendingPanRaf()
+        livePanRef.current = clamped
+        setPicturePan(clamped)
+        setFitMode('actual')
+        return
+      }
+      changeFitMode('actual')
+      return
+    }
+
+    changeFitMode('actual')
+    doubleClickScrollRafRef.current = requestAnimationFrame(() => {
+      doubleClickScrollRafRef.current = null
+      const currentStage = viewerStageRef.current
+      const currentImg = viewerImageRef.current
+      if (!currentStage || !currentImg) {
+        return
+      }
+      const imgRectAfter = currentImg.getBoundingClientRect()
+      if (imgRectAfter.width <= 0 || imgRectAfter.height <= 0) {
+        return
+      }
+      const stageRectAfter = currentStage.getBoundingClientRect()
+      const imgOffsetLeft = imgRectAfter.left - stageRectAfter.left + currentStage.scrollLeft
+      const imgOffsetTop = imgRectAfter.top - stageRectAfter.top + currentStage.scrollTop
+      currentStage.scrollLeft = Math.max(0, imgOffsetLeft + fracX * imgRectAfter.width - cursorX)
+      currentStage.scrollTop = Math.max(0, imgOffsetTop + fracY * imgRectAfter.height - cursorY)
+    })
   }
 
   const wheelHandlerRef = useRef<(event: WheelEvent) => void>(() => {})
@@ -369,6 +470,7 @@ export function useViewerTransform({
   }, [isPictureMode, fitMode, customZoomPercent, naturalImageSize, selectedPath, viewerStageRef])
 
   useEffect(() => cancelPendingPanRaf, [cancelPendingPanRaf])
+  useEffect(() => cancelPendingDoubleClickScrollRaf, [cancelPendingDoubleClickScrollRaf])
 
   // Pan resets only when the image or the mode changes — never on zoom.
   // Keying this on zoom made every Ctrl+wheel tick snap the pan back to
@@ -376,6 +478,13 @@ export function useViewerTransform({
   // geometry changes the pan is instead re-clamped by the effect below.
   useEffect(() => {
     cancelPendingPanRaf()
+    if (pendingPanRef.current !== null) {
+      const nextPan = pendingPanRef.current
+      pendingPanRef.current = null
+      livePanRef.current = nextPan
+      setPicturePan(nextPan)
+      return
+    }
     livePanRef.current = { x: 0, y: 0 }
     setPicturePan({ x: 0, y: 0 })
   }, [selectedIndex, isPictureMode, fitMode, cancelPendingPanRaf])
@@ -418,6 +527,8 @@ export function useViewerTransform({
     picturePan,
     changeFitMode,
     setCustomZoomPercent,
+    zoomIn,
+    zoomOut,
     onDoubleClick: handleViewerDoubleClick,
     onPointerDown: handleViewerPointerDown,
     onPointerMove: handleViewerPointerMove,

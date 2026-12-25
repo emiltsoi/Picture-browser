@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { Profiler } from 'react'
-import { render, screen, act } from '@testing-library/react'
+import { render, screen, act, fireEvent } from '@testing-library/react'
 import Sidebar from '../../src/components/Sidebar'
 import type { ImageItem, TagIndex } from '../../src/types'
 
@@ -270,5 +270,73 @@ describe('Sidebar Component', () => {
       list.dispatchEvent(new Event('scroll'))
     })
     expect(onRender.mock.calls.length).toBeGreaterThan(rendersAtWindowStart)
+  })
+
+  it('renders filename search input and clear button when search props are provided', () => {
+    const onSearchQueryChange = vi.fn()
+    const { rerender } = render(
+      <Sidebar {...defaultProps} searchQuery="" onSearchQueryChange={onSearchQueryChange} />,
+    )
+
+    const input = screen.getByRole('textbox', { name: 'Filter by filename' })
+    expect(input).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Clear filename filter' })).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: 'image1' } })
+    expect(onSearchQueryChange).toHaveBeenCalledWith('image1')
+
+    rerender(
+      <Sidebar {...defaultProps} searchQuery="image1" onSearchQueryChange={onSearchQueryChange} />,
+    )
+    const clearButton = screen.getByRole('button', { name: 'Clear filename filter' })
+    fireEvent.click(clearButton)
+    expect(onSearchQueryChange).toHaveBeenCalledWith('')
+  })
+
+  it('omits filename search input and resize handle when callbacks are not provided', () => {
+    render(<Sidebar {...defaultProps} />)
+    expect(screen.queryByRole('textbox', { name: 'Filter by filename' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('separator', { name: 'Resize sidebar' })).not.toBeInTheDocument()
+  })
+
+  it('groups resolution and file size inside .thumbnail-meta-stats', () => {
+    const { container } = render(<Sidebar {...defaultProps} />)
+    const statsGroups = container.querySelectorAll('.thumbnail-meta-stats')
+    expect(statsGroups).toHaveLength(2)
+    expect(statsGroups[0]).toHaveTextContent('1920x1080')
+    expect(statsGroups[0]).toHaveTextContent('1 MB')
+  })
+
+  it('clamps drag-to-resize sidebar width between 220 and 480 pixels', () => {
+    const onResizeWidth = vi.fn()
+    const { container } = render(
+      <Sidebar {...defaultProps} width={300} onResizeWidth={onResizeWidth} />,
+    )
+
+    const aside = container.querySelector('.sidebar') as HTMLElement
+    expect(aside.style.width).toBe('300px')
+
+    const handle = screen.getByRole('separator', { name: 'Resize sidebar' })
+    expect(handle).toHaveAttribute('aria-valuemin', '220')
+    expect(handle).toHaveAttribute('aria-valuemax', '480')
+    expect(handle).toHaveAttribute('aria-valuenow', '300')
+
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientX: 300 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 350 })
+    expect(onResizeWidth).toHaveBeenLastCalledWith(350)
+
+    // Lower clamp
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 50 })
+    expect(onResizeWidth).toHaveBeenLastCalledWith(220)
+
+    // Upper clamp
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 900 })
+    expect(onResizeWidth).toHaveBeenLastCalledWith(480)
+
+    // Ignored after pointerUp
+    onResizeWidth.mockClear()
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: 900 })
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 400 })
+    expect(onResizeWidth).not.toHaveBeenCalled()
   })
 })

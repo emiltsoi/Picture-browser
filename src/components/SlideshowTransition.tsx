@@ -29,6 +29,7 @@ export interface SlideshowTransitionProps {
   navigationDirection: 1 | -1
   imageLoadError: boolean
   viewerClassName: string
+  showCheckerboard?: boolean
   pictureModeImageStyle: CSSProperties | undefined
   viewerImageRef: React.RefObject<HTMLImageElement>
   onImageLoad: (event: React.SyntheticEvent<HTMLImageElement>) => void
@@ -60,6 +61,7 @@ export default function SlideshowTransition({
   navigationDirection,
   imageLoadError,
   viewerClassName,
+  showCheckerboard = false,
   pictureModeImageStyle,
   viewerImageRef,
   onImageLoad,
@@ -191,7 +193,7 @@ export default function SlideshowTransition({
 
   // During transitions, use the base class (no fit-mode sizing) since we set
   // explicit per-image pixel dimensions above.
-  const transitionImageClassName = `viewer-image${isPictureMode ? ' viewer-image-picture-mode' : ''}`
+  const transitionImageClassName = `viewer-image${isPictureMode ? ' viewer-image-picture-mode' : ''}${showCheckerboard ? ' viewer-image-checkerboard' : ''}`
 
   return (
     <>

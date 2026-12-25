@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react'
+import { X } from 'lucide-react'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 
 interface ModalProps {
@@ -23,8 +24,14 @@ export default function Modal({ title, onClose, children }: ModalProps) {
       >
         <div className="help-dialog-header">
           <h2 id={titleId}>{title}</h2>
-          <button className="toolbar-button toolbar-button-secondary" onClick={onClose}>
-            Close
+          <button
+            type="button"
+            className="modal-close-btn"
+            onClick={onClose}
+            aria-label="Close"
+            title="Close (Esc)"
+          >
+            <X size={16} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
         {children}

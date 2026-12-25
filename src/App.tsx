@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FolderOpen, Pause, Play } from 'lucide-react'
 import type { ImageItem, SortDirection, SortField, SlideshowConfig } from './types'
+import TitleBar from './components/TitleBar'
 import Toolbar from './components/Toolbar'
 import Sidebar from './components/Sidebar'
 import Viewer from './components/Viewer'
@@ -21,6 +23,13 @@ import { normalizeSlideshowConfig } from './utils/slideshow'
 import { shouldIgnoreKeyEvent } from './utils/keyboard'
 import { getDisplaySelectedIndex } from './utils/image'
 import { sortImages } from './utils/sort'
+import {
+  DEFAULT_THEME,
+  applyTheme,
+  getThemeConfig,
+  normalizeThemeId,
+  type ThemeId,
+} from './utils/theme'
 
 const DEFAULT_SLIDESHOW_CONFIG: SlideshowConfig = {
   intervalMs: 4000,
@@ -54,16 +63,47 @@ function getTagSet(map: Map<string, Set<string>>, fileName: string): Set<string>
   return undefined
 }
 
+function normalizeSidebarWidth(raw: unknown): number {
+  return typeof raw === 'number' && Number.isFinite(raw)
+    ? Math.min(480, Math.max(220, Math.round(raw)))
+    : 300
+}
+
+function isFileDragEvent(event: { dataTransfer?: DataTransfer | null }): boolean {
+  const types = event.dataTransfer?.types
+  if (!types) {
+    return true
+  }
+  return Array.from(types).includes('Files')
+}
+
 export default function App() {
   const api = window.pictureBrowserAPI
   const viewerStageRef = useRef<HTMLDivElement | null>(null)
   const viewerImageRef = useRef<HTMLImageElement | null>(null)
   const renderedWidthRef = useRef<number>(0)
   const lastLoadedPathRef = useRef<string | null>(null)
+  const dragEnterCountRef = useRef(0)
 
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isPictureMode, setIsPictureMode] = useState(false)
   const [isHelpOpen, setIsHelpOpen] = useState(false)
+  const [isDragOver, setIsDragOver] = useState(false)
+  const [theme, setTheme] = usePersistedState<ThemeId>(
+    'pictureBrowser.theme',
+    DEFAULT_THEME,
+    normalizeThemeId,
+  )
+  const [sidebarWidth, setSidebarWidth] = usePersistedState<number>(
+    'pictureBrowser.sidebarWidth',
+    300,
+    normalizeSidebarWidth,
+  )
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = usePersistedState<boolean>(
+    'pictureBrowser.sidebarCollapsed',
+    false,
+  )
+  const [filenameQuery, setFilenameQuery] = useState('')
   const [sortField, setSortField] = usePersistedState<SortField>('pictureBrowser.sortField', 'name')
   const [sortDirection, setSortDirection] = usePersistedState<SortDirection>('pictureBrowser.sortDirection', 'asc')
   const [thumbnailSize, setThumbnailSize] = usePersistedState<{ width: number; height: number }>('pictureBrowser.thumbnailSize', { width: 96, height: 72 })
@@ -77,6 +117,12 @@ export default function App() {
     DEFAULT_SLIDESHOW_CONFIG,
     normalizeSavedSlideshowConfig,
   )
+
+  useEffect(() => {
+    applyTheme(theme)
+    const cfg = getThemeConfig(theme)
+    void api?.setTitleBarTheme?.(cfg.titleBarColor, cfg.titleBarSymbolColor)
+  }, [theme, api])
 
   const {
     directoryPath,
@@ -95,12 +141,13 @@ export default function App() {
     openImageFile,
   } = useDirectory({
     api,
-    // Tag filters are user intent: they survive refreshes of the same folder
-    // (refreshing to pick up new files must not silently drop the filter)
-    // but reset when a genuinely different folder opens.
+    // Tag and filename filters are user intent: they survive refreshes of the
+    // same folder (refreshing to pick up new files must not silently drop the
+    // filter) but reset when a genuinely different folder opens.
     onLoaded: (loadedPath) => {
       if (loadedPath !== lastLoadedPathRef.current) {
         setSelectedTags(new Set())
+        setFilenameQuery('')
       }
       lastLoadedPathRef.current = loadedPath
     },
@@ -160,13 +207,24 @@ export default function App() {
   }, [tagIndex])
 
   const filteredImages = useMemo(() => {
-    if (!tagSetByKey || selectedTags.size === 0) {
+    const normalizedFilenameQuery = filenameQuery.trim().toLowerCase()
+    const hasTagFilter = Boolean(tagSetByKey && selectedTags.size > 0)
+
+    if (!normalizedFilenameQuery && !hasTagFilter) {
       return sortedImages
     }
 
-    const selectedTagsArray = Array.from(selectedTags)
+    const selectedTagsArray = hasTagFilter ? Array.from(selectedTags) : []
 
     return sortedImages.filter((image) => {
+      if (normalizedFilenameQuery && !image.name.toLowerCase().includes(normalizedFilenameQuery)) {
+        return false
+      }
+
+      if (!hasTagFilter || !tagSetByKey) {
+        return true
+      }
+
       const tagSet = getTagSet(tagSetByKey, image.name)
 
       if (!tagSet) {
@@ -178,7 +236,7 @@ export default function App() {
       }
       return selectedTagsArray.some((tag) => tagSet.has(tag))
     })
-  }, [sortedImages, tagSetByKey, selectedTags, tagFilterMode])
+  }, [sortedImages, tagSetByKey, selectedTags, tagFilterMode, filenameQuery])
 
   const displaySelectedIndex = useMemo(
     () => getDisplaySelectedIndex(filteredImages, selectedImage?.path),
@@ -215,6 +273,8 @@ export default function App() {
     picturePan,
     changeFitMode,
     setCustomZoomPercent,
+    zoomIn,
+    zoomOut,
     onDoubleClick,
     onPointerDown,
     onPointerMove,
@@ -309,6 +369,24 @@ export default function App() {
   const handleShowHelp = useCallback(() => setIsHelpOpen(true), [])
   const handleShowSlideshowConfig = useCallback(() => setIsSlideshowConfigOpen(true), [])
   const handleShowTagFilter = useCallback(() => setIsTagFilterOpen(true), [])
+  const handleToggleSidebar = useCallback(() => setIsSidebarCollapsed((prev) => !prev), [setIsSidebarCollapsed])
+  const handleClearFilters = useCallback(() => {
+    setSelectedTags(new Set())
+    setFilenameQuery('')
+  }, [])
+  const handleTagToggle = useCallback((tag: string) => {
+    setSelectedTags((prev) => {
+      const next = new Set(prev)
+      if (next.has(tag)) {
+        next.delete(tag)
+      } else {
+        next.add(tag)
+      }
+      return next
+    })
+  }, [])
+  const handleFitScreen = useCallback(() => changeFitMode('fit-screen'), [changeFitMode])
+  const handleActualSize = useCallback(() => changeFitMode('actual'), [changeFitMode])
 
   const handleToggleFullscreen = useCallback(async () => {
     if (!api) {
@@ -538,17 +616,20 @@ export default function App() {
 
   // The title bar should answer "what am I looking at": current file when
   // one is open, otherwise the folder, otherwise just the app name.
+  const windowTitle = useMemo(() => {
+    if (selectedImage) {
+      return selectedImage.name
+    }
+    if (directoryPath) {
+      return directoryPath.split(/[\\/]/).filter(Boolean).pop() ?? directoryPath
+    }
+    return 'Picture Browser'
+  }, [selectedImage, directoryPath])
+
   useEffect(() => {
     const base = 'Picture Browser'
-    if (selectedImage) {
-      document.title = `${selectedImage.name} — ${base}`
-    } else if (directoryPath) {
-      const folderName = directoryPath.split(/[\\/]/).filter(Boolean).pop() ?? directoryPath
-      document.title = `${folderName} — ${base}`
-    } else {
-      document.title = base
-    }
-  }, [selectedImage, directoryPath])
+    document.title = windowTitle === base ? base : `${windowTitle} — ${base}`
+  }, [windowTitle])
 
   const curatedTags = useMemo(() => {
     if (!tagIndex) {
@@ -563,12 +644,32 @@ export default function App() {
   return (
     <div
       className={`app-shell${isPictureMode ? ' app-shell-picture-mode' : ''}${isCursorHidden && isImmersive ? ' app-shell-cursor-hidden' : ''}`}
+      onDragEnter={(event) => {
+        event.preventDefault()
+        if (!isFileDragEvent(event)) {
+          return
+        }
+        dragEnterCountRef.current += 1
+        setIsDragOver(true)
+      }}
       onDragOver={(event) => {
         event.preventDefault()
         event.dataTransfer.dropEffect = 'copy'
       }}
+      onDragLeave={(event) => {
+        event.preventDefault()
+        if (!isFileDragEvent(event)) {
+          return
+        }
+        dragEnterCountRef.current = Math.max(0, dragEnterCountRef.current - 1)
+        if (dragEnterCountRef.current === 0) {
+          setIsDragOver(false)
+        }
+      }}
       onDrop={(event) => {
         event.preventDefault()
+        dragEnterCountRef.current = 0
+        setIsDragOver(false)
         const file = event.dataTransfer.files[0]
         if (!file || !api) {
           return
@@ -581,6 +682,7 @@ export default function App() {
         void loadDirectory(target.directory, target.preferredFile)
       }}
     >
+      <TitleBar title={windowTitle} isHidden={isFullscreen || isPictureMode} />
       <Toolbar
         directoryPath={directoryPath}
         onDirectoryPathChange={setDirectoryPath}
@@ -610,9 +712,13 @@ export default function App() {
         isLoading={isLoading}
         hasSelectedImage={!!selectedImage}
         isHidden={isPictureMode}
+        theme={theme}
+        onThemeChange={setTheme}
+        isSidebarCollapsed={isSidebarCollapsed}
+        onToggleSidebar={handleToggleSidebar}
       />
 
-      <main className={`content-grid${isPictureMode ? ' content-grid-picture-mode' : ''}`}>
+      <main className={`content-grid${isPictureMode ? ' content-grid-picture-mode' : ''}${isSidebarCollapsed && !isPictureMode ? ' content-grid-sidebar-collapsed' : ''}`}>
         <Sidebar
           images={filteredImages}
           selectedIndex={displaySelectedIndex}
@@ -621,8 +727,12 @@ export default function App() {
           statusText={statusText}
           isLoading={isLoading}
           contentStale={contentStale}
-          isHidden={isPictureMode}
+          isHidden={isPictureMode || isSidebarCollapsed}
           tagIndex={tagIndex}
+          searchQuery={filenameQuery}
+          onSearchQueryChange={setFilenameQuery}
+          width={sidebarWidth}
+          onResizeWidth={setSidebarWidth}
         />
         <section className="viewer-panel">
           <Viewer
@@ -649,10 +759,30 @@ export default function App() {
             viewerImageRef={viewerImageRef}
             tagIndex={tagIndex}
             emptyState={emptyStateReason}
-            onClearFilters={() => setSelectedTags(new Set())}
+            onClearFilters={handleClearFilters}
+            onBrowseFolder={handleBrowse}
+            onOpenPicture={handleOpenPicture}
+            onNavigatePrev={goToPreviousImage}
+            onNavigateNext={goToNextImage}
+            canNavigatePrev={displaySelectedIndex > 0}
+            canNavigateNext={displaySelectedIndex >= 0 && displaySelectedIndex < filteredImages.length - 1}
+            onZoomIn={zoomIn}
+            onZoomOut={zoomOut}
+            onFitScreen={handleFitScreen}
+            onActualSize={handleActualSize}
+            onTagClick={handleTagToggle}
+            selectedTags={selectedTags}
           />
         </section>
       </main>
+      {isDragOver && (
+        <div className="drop-overlay" aria-hidden="true">
+          <div className="drop-overlay-card">
+            <FolderOpen size={36} strokeWidth={1.6} />
+            <span>Drop folder or image to open</span>
+          </div>
+        </div>
+      )}
       {error ? (
         <div className="error-banner" role="alert">
           <span className="error-banner-text">{error}</span>
@@ -667,11 +797,13 @@ export default function App() {
       ) : null}
       {isSlideshowPlaying && (
         <div className="slideshow-indicator" role="status">
+          <Play size={13} strokeWidth={1.75} aria-hidden="true" />
           Slideshow playing
         </div>
       )}
       {showPausedFlash && (
         <div className="slideshow-indicator slideshow-indicator-flash" role="status">
+          <Pause size={13} strokeWidth={1.75} aria-hidden="true" />
           Slideshow paused
         </div>
       )}
@@ -683,17 +815,7 @@ export default function App() {
             curatedTags={curatedTags}
             selectedTags={selectedTags}
             mode={tagFilterMode}
-            onTagToggle={(tag) => {
-              setSelectedTags((prev) => {
-                const next = new Set(prev)
-                if (next.has(tag)) {
-                  next.delete(tag)
-                } else {
-                  next.add(tag)
-                }
-                return next
-              })
-            }}
+            onTagToggle={handleTagToggle}
             onModeChange={setTagFilterMode}
             onClear={() => setSelectedTags(new Set())}
           />

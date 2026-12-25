@@ -517,3 +517,239 @@ describe('Viewer mount-before-selection regression', () => {
     expect(img?.getAttribute('src')).toContain(encodeURIComponent('/test/late.jpg'))
   })
 })
+
+describe('Viewer Wave 1C enhancements', () => {
+  const sampleImage = {
+    path: '/test/sample.png',
+    name: 'sample.png',
+    size: 2048000,
+    modifiedTime: 1704067200000,
+    width: 1920,
+    height: 1080,
+    resolution: 2073600,
+    mimeType: 'image/png',
+    isAnimated: false,
+  }
+
+  const baseProps = {
+    selectedImage: sampleImage,
+    fitMode: 'fit-screen' as FitMode,
+    customZoomPercent: 100,
+    isPictureMode: false,
+    picturePan: { x: 0, y: 0 },
+    naturalImageSize: { width: 1920, height: 1080 },
+    isImageLoading: false,
+    imageLoadError: false,
+    isSlideshowPlaying: false,
+    slideshowTransition: 'none' as SlideshowTransition,
+    slideshowTransitionMs: 400,
+    navigationDirection: 1 as 1 | -1,
+    onDoubleClick: vi.fn(),
+    onPointerDown: vi.fn(),
+    onPointerMove: vi.fn(),
+    onPointerUp: vi.fn(),
+    onPointerCancel: vi.fn(),
+    onImageLoad: vi.fn(),
+    onImageError: vi.fn(),
+    viewerStageRef: { current: document.createElement('div') },
+    viewerImageRef: { current: null },
+    tagIndex: {
+      version: 1,
+      totalImages: 1,
+      curatedTags: ['nature', 'sunset'],
+      images: {
+        'sample.png': {
+          tags: ['nature', 'sunset'],
+          ext: '.png',
+          sizeKb: 100,
+        },
+      },
+    },
+  }
+
+  it('renders actionable Open Folder and Open Image buttons in empty states', () => {
+    const onBrowseFolder = vi.fn()
+    const onOpenPicture = vi.fn()
+
+    const { rerender } = render(
+      <Viewer
+        {...baseProps}
+        selectedImage={null}
+        emptyState="no-folder"
+        onBrowseFolder={onBrowseFolder}
+        onOpenPicture={onOpenPicture}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Folder' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Image' }))
+    expect(onBrowseFolder).toHaveBeenCalledTimes(1)
+    expect(onOpenPicture).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <Viewer
+        {...baseProps}
+        selectedImage={null}
+        emptyState="folder-empty"
+        onBrowseFolder={onBrowseFolder}
+        onOpenPicture={onOpenPicture}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Folder' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Image' }))
+    expect(onBrowseFolder).toHaveBeenCalledTimes(2)
+    expect(onOpenPicture).toHaveBeenCalledTimes(2)
+  })
+
+  it('toggles checkerboard background class on the image and during slideshow transitions', () => {
+    const { container, rerender } = render(<Viewer {...baseProps} />)
+    const toggle = screen.getByRole('button', { name: 'Toggle transparency grid' })
+    const img = container.querySelector('img.viewer-image')!
+
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(img).not.toHaveClass('viewer-image-checkerboard')
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(img).toHaveClass('viewer-image-checkerboard')
+
+    // Also applies during active slideshow transition
+    rerender(
+      <Viewer
+        {...baseProps}
+        isSlideshowPlaying
+        slideshowTransition="crossfade"
+      />,
+    )
+    rerender(
+      <Viewer
+        {...baseProps}
+        selectedImage={{ ...sampleImage, path: '/test/next.png', name: 'next.png' }}
+        isSlideshowPlaying
+        slideshowTransition="crossfade"
+      />,
+    )
+    const transitionImgs = container.querySelectorAll('img.viewer-image')
+    expect(transitionImgs.length).toBeGreaterThan(0)
+    transitionImgs.forEach((node) => {
+      expect(node).toHaveClass('viewer-image-checkerboard')
+    })
+  })
+
+  it('renders prev/next chevrons that navigate and block stage pointer/double-click bubbling', () => {
+    const onNavigatePrev = vi.fn()
+    const onNavigateNext = vi.fn()
+    const onPointerDown = vi.fn()
+    const onDoubleClick = vi.fn()
+
+    const { rerender } = render(
+      <Viewer
+        {...baseProps}
+        onNavigatePrev={onNavigatePrev}
+        onNavigateNext={onNavigateNext}
+        canNavigatePrev={false}
+        canNavigateNext
+        onPointerDown={onPointerDown}
+        onDoubleClick={onDoubleClick}
+      />,
+    )
+
+    const prevBtn = screen.getByRole('button', { name: 'Previous image' })
+    const nextBtn = screen.getByRole('button', { name: 'Next image' })
+
+    expect(prevBtn).toBeDisabled()
+    expect(nextBtn).toBeEnabled()
+
+    fireEvent.pointerDown(nextBtn)
+    fireEvent.doubleClick(nextBtn)
+    fireEvent.click(nextBtn)
+
+    expect(onNavigateNext).toHaveBeenCalledTimes(1)
+    expect(onPointerDown).not.toHaveBeenCalled()
+    expect(onDoubleClick).not.toHaveBeenCalled()
+
+    rerender(
+      <Viewer
+        {...baseProps}
+        onNavigatePrev={onNavigatePrev}
+        onNavigateNext={onNavigateNext}
+        canNavigatePrev
+        canNavigateNext={false}
+        isSlideshowPlaying
+      />,
+    )
+    expect(screen.queryByRole('button', { name: 'Previous image' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Next image' })).not.toBeInTheDocument()
+  })
+
+  it('wires floating zoom HUD buttons and stops pointer/double-click propagation', () => {
+    const onZoomIn = vi.fn()
+    const onZoomOut = vi.fn()
+    const onFitScreen = vi.fn()
+    const onDoubleClick = vi.fn()
+    const onPointerDown = vi.fn()
+
+    render(
+      <Viewer
+        {...baseProps}
+        fitMode="custom"
+        customZoomPercent={150}
+        onZoomIn={onZoomIn}
+        onZoomOut={onZoomOut}
+        onFitScreen={onFitScreen}
+        onDoubleClick={onDoubleClick}
+        onPointerDown={onPointerDown}
+      />,
+    )
+
+    const hud = screen.getByRole('toolbar', { name: 'Viewer zoom controls' })
+    fireEvent.pointerDown(hud)
+    fireEvent.doubleClick(hud)
+    expect(onPointerDown).not.toHaveBeenCalled()
+    expect(onDoubleClick).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom out' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Fit to screen' }))
+    expect(onZoomOut).toHaveBeenCalledTimes(1)
+    expect(onZoomIn).toHaveBeenCalledTimes(1)
+    expect(onFitScreen).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls onDoubleClick from the zoom HUD readout when onActualSize/onFitScreen are omitted', () => {
+    const onDoubleClick = vi.fn()
+    render(<Viewer {...baseProps} fitMode="fit-screen" onDoubleClick={onDoubleClick} />)
+
+    const readoutBtn = screen.getByRole('button', { name: /toggle fit or actual size/i })
+    fireEvent.click(readoutBtn)
+    expect(onDoubleClick).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders clickable tag buttons when onTagClick is provided and highlights active tags', () => {
+    const onTagClick = vi.fn()
+    const { rerender } = render(
+      <Viewer
+        {...baseProps}
+        onTagClick={onTagClick}
+        selectedTags={new Set(['sunset'])}
+      />,
+    )
+
+    const sunsetBtn = screen.getByRole('button', { name: 'sunset' })
+    const natureBtn = screen.getByRole('button', { name: 'nature' })
+
+    expect(sunsetBtn).toHaveClass('viewer-tag-active')
+    expect(sunsetBtn).toHaveAttribute('aria-pressed', 'true')
+    expect(natureBtn).not.toHaveClass('viewer-tag-active')
+    expect(natureBtn).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(natureBtn)
+    expect(onTagClick).toHaveBeenCalledWith('nature')
+
+    // Falls back to non-interactive spans when onTagClick is omitted
+    rerender(<Viewer {...baseProps} onTagClick={undefined} />)
+    expect(screen.queryByRole('button', { name: 'sunset' })).not.toBeInTheDocument()
+    expect(screen.getByText('sunset')).toBeInTheDocument()
+  })
+})

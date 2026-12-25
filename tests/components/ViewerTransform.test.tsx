@@ -1,6 +1,10 @@
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useViewerTransform } from '../../src/hooks/useViewerTransform'
+
+beforeEach(() => {
+  localStorage.clear()
+})
 
 function makeStage(overrides: Partial<HTMLDivElement> = {}) {
   const classes = new Set<string>()
@@ -215,5 +219,185 @@ describe('useViewerTransform pannable affordance', () => {
 
     const fitting = setup()
     expect(fitting.classes.has('viewer-stage-pannable')).toBe(false)
+  })
+})
+
+describe('useViewerTransform zoom steps and zoom-at-cursor double-click', () => {
+  it('steps zoomPercent with zoomIn and zoomOut and enters custom fit mode', () => {
+    const { result } = setup()
+
+    act(() => {
+      result.current.setCustomZoomPercent(100)
+      result.current.changeFitMode('custom')
+    })
+
+    act(() => {
+      result.current.zoomIn()
+    })
+    expect(result.current.fitMode).toBe('custom')
+    expect(result.current.customZoomPercent).toBe(110)
+
+    act(() => {
+      result.current.zoomOut()
+      result.current.zoomOut()
+    })
+    expect(result.current.fitMode).toBe('custom')
+    expect(result.current.customZoomPercent).toBe(90)
+  })
+
+  it('zooms toward the clicked point in picture mode on double-click', () => {
+    const img = document.createElement('img')
+    img.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      right: 800,
+      bottom: 600,
+      width: 800,
+      height: 600,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    const { result } = setup(
+      {
+        clientWidth: 800,
+        clientHeight: 600,
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          right: 800,
+          bottom: 600,
+          width: 800,
+          height: 600,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      },
+      { isPictureMode: true, naturalImageSize: { width: 4000, height: 3000 } },
+      img,
+    )
+
+    // Click near the bottom-right quadrant (fracX=0.75, fracY=0.75, cursor=(600,450)):
+    // targetPanX = (0.5 - 0.75) * 4000 + (600 - 400) = -1000 + 200 = -800
+    // targetPanY = (0.5 - 0.75) * 3000 + (450 - 300) = -750 + 150 = -600
+    act(() => {
+      result.current.onDoubleClick({
+        clientX: 600,
+        clientY: 450,
+      } as React.MouseEvent<HTMLDivElement>)
+    })
+
+    expect(result.current.fitMode).toBe('actual')
+    expect(result.current.picturePan).toEqual({ x: -800, y: -600 })
+
+    // Double-clicking again returns to fit-screen and resets pan.
+    act(() => {
+      result.current.onDoubleClick({
+        clientX: 400,
+        clientY: 300,
+      } as React.MouseEvent<HTMLDivElement>)
+    })
+    expect(result.current.fitMode).toBe('fit-screen')
+    expect(result.current.picturePan).toEqual({ x: 0, y: 0 })
+  })
+
+  it('scrolls normal-mode stage toward clicked point via rAF on double-click and cancels on unmount', () => {
+    const rafCallbacks: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+      rafCallbacks.push(cb)
+      return 42 + rafCallbacks.length
+    })
+    const cancelRaf = vi.fn()
+    vi.stubGlobal('cancelAnimationFrame', cancelRaf)
+
+    let currentImgWidth = 800
+    let currentImgHeight = 600
+    const img = document.createElement('img')
+    img.getBoundingClientRect = () => ({
+      left: 0,
+      top: 0,
+      right: currentImgWidth,
+      bottom: currentImgHeight,
+      width: currentImgWidth,
+      height: currentImgHeight,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    const { result, stage, unmount } = (() => {
+      const { stage: s } = makeStage({
+        clientWidth: 800,
+        clientHeight: 600,
+        getBoundingClientRect: () => ({
+          left: 0,
+          top: 0,
+          right: 800,
+          bottom: 600,
+          width: 800,
+          height: 600,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }),
+      })
+      const stageRef = { current: s }
+      const renderedWidthRef = { current: 0 }
+      const hook = renderHook(() =>
+        useViewerTransform({
+          isPictureMode: false,
+          naturalImageSize: { width: 4000, height: 3000 },
+          selectedPath: '/a/1.jpg',
+          selectedIndex: 0,
+          viewerStageRef: stageRef,
+          viewerImageRef: { current: img },
+          renderedWidthRef,
+          onNavigateNext: vi.fn(),
+          onNavigatePrev: vi.fn(),
+        }),
+      )
+      return { ...hook, stage: s }
+    })()
+
+    act(() => {
+      result.current.onDoubleClick({
+        clientX: 600,
+        clientY: 450,
+      } as React.MouseEvent<HTMLDivElement>)
+    })
+
+    expect(result.current.fitMode).toBe('actual')
+    expect(rafCallbacks).toHaveLength(1)
+
+    // After layout commits, image is now natural size (4000x3000).
+    currentImgWidth = 4000
+    currentImgHeight = 3000
+    act(() => {
+      rafCallbacks.shift()?.(16)
+    })
+    // fracX = 0.75, cursorX = 600 -> scrollLeft = 0.75 * 4000 - 600 = 2400
+    // fracY = 0.75, cursorY = 450 -> scrollTop = 0.75 * 3000 - 450 = 1800
+    expect(stage.scrollLeft).toBe(2400)
+    expect(stage.scrollTop).toBe(1800)
+
+    // Switch back to fit-screen, double-click again, and unmount before rAF runs.
+    currentImgWidth = 800
+    currentImgHeight = 600
+    act(() => {
+      result.current.changeFitMode('fit-screen')
+    })
+    act(() => {
+      result.current.onDoubleClick({
+        clientX: 200,
+        clientY: 150,
+      } as React.MouseEvent<HTMLDivElement>)
+    })
+    expect(rafCallbacks).toHaveLength(1)
+    unmount()
+    expect(cancelRaf).toHaveBeenCalled()
+
+    vi.unstubAllGlobals()
   })
 })
