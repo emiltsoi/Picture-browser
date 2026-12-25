@@ -5,6 +5,14 @@
 
 Picture Browser is a fast desktop image viewer built with Electron, React, TypeScript, and Vite. It is designed for quick browsing of large local folders and Windows network shares, with disk-cached previews, background warming, thumbnail navigation, fullscreen viewing, and precise zoom/pan control.
 
+![Picture Browser — Obsidian theme](docs/screenshots/obsidian.png)
+
+## Screenshots
+
+| Darkroom theme (warm amber on neutral carbon) | Mid-Gray theme & Controls overlay |
+| --- | --- |
+| ![Picture Browser — Darkroom theme](docs/screenshots/darkroom.png) | ![Picture Browser — Controls overlay](docs/screenshots/controls-midgray.png) |
+
 ## Download
 
 Grab the latest installer from [GitHub Releases](https://github.com/emiltsoi/Picture-browser/releases):
